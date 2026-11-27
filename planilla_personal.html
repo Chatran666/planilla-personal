@@ -1,0 +1,2317 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Planilla de personal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config={theme:{extend:{colors:{easy:{50:'#fff1f2',100:'#ffe0e2',200:'#ffc2c6',500:'#ef1c2c',600:'#e30613',700:'#b8040f',800:'#8f030c',900:'#5e0208'}}}}}</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <style>
+    body { font-family: Inter, system-ui, sans-serif; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+    .col-l { position: sticky; left: 0; z-index: 5; }
+    /* Fila de días siempre visible */
+    #grid thead th { position: sticky; top: var(--stick-top, 0px); z-index: 20; }
+    #grid thead th.col-l { left: 0; z-index: 30; }
+    #grid thead th { box-shadow: 0 1px 0 #cbd5e1; }
+    /* Franco movido: esquina en el día donde estaba su franco habitual */
+    td.c { position: relative; }
+    .mv::after { content: ''; position: absolute; top: 2px; right: 2px; border-left: 8px solid transparent; border-top: 8px solid #0284c7; border-radius: 0 3px 0 0; }
+    /* Feriado sin definir: el "?" late suave (zoom chico y color) para marcar que falta completar */
+    @keyframes optZoom {
+      0%, 100% { transform: scale(1); background: #fffbeb; }
+      50% { transform: scale(1.12); background: #fde68a; }
+    }
+    .optq { animation: optZoom 1.6s ease-in-out infinite !important; position: relative; z-index: 2; }
+    /* Campo que falta elegir: borde que late suave */
+    @keyframes pickPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(227,6,19,.35); } 50% { box-shadow: 0 0 0 5px rgba(227,6,19,0); } }
+    .pickme { animation: pickPulse 1.6s ease-in-out infinite; border-color: #e30613 !important; color: #b8040f; font-weight: 600; }
+    /* Columna de feriado: dos líneas punteadas naranjas, tenga lo que tenga cargado */
+    #grid td.holL { border-left: 1px dashed #ea580c !important; }
+    #grid td.holR { border-right: 1px dashed #ea580c !important; }
+    .ghostF { outline: 2px dashed #38bdf8; outline-offset: -2px; background: #f0f9ff; }
+    .mvF { border-style: dashed !important; border-width: 2px !important; border-color: #0369a1 !important; }
+    /* Celdas: todas del mismo tamaño */
+    .c { min-width: 30px; padding: 2px; text-align: center; border-right: 1px solid #f1f5f9; }
+    .sq { width: 28px; height: 28px; margin: 0 auto; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 700; line-height: 1; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #34d399; }
+    .editing td.c[data-p] { cursor: crosshair; }
+    .editing td.c[data-p]:hover .sq { outline: 2px solid #059669; outline-offset: 1px; }
+    .editing.brush-X th[data-cd] { cursor: pointer; }
+    .brush.on { outline: 3px solid #0f172a; outline-offset: 1px; }
+    /* Botones de carga: nombre completo siempre visible, sin movimiento */
+    .brush .lbl { margin-left: 4px; font-weight: 600; }
+    .brush:hover { box-shadow: 0 0 0 2px rgba(15,23,42,.25); }
+    @keyframes pulse2 { 0%,100% { background:#dc2626 } 50% { background:#f87171 } }
+    .crit { animation: pulse2 1.6s infinite; color: #fff; font-weight: 800; }
+    .tab-on { background: #fff; color: #c80511; font-weight: 700; }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff; font-size: 9px; }
+      .col-l { position: static; }
+      @page { size: A4 landscape; margin: 6mm; }
+      /* Exportar feriados: solo esa sección */
+      body.print-hol #view-panel > *:not(#hol-sec), body.print-hol #view-planilla, body.print-hol #storage-banner, body.print-hol header, body.print-hol footer { display: none !important; }
+      body.print-hol #view-panel { display: block !important; }
+      body.print-hol { background: #fff !important; }
+      body.print-hol main { padding: 0 !important; }
+      body.print-hol #hol-sec { border: none !important; box-shadow: none !important; }
+      body.print-hol .hol-card.print-skip { display: none !important; }
+      body.print-hol .hol-card { margin-bottom: 8mm; }
+      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+    /* Informe de feriados para PDF (A4 vertical) */
+    #print-area { display: none; }
+    @page informe { size: A4 portrait; margin: 12mm; }
+    @media print {
+      body.print-report > *:not(#print-area) { display: none !important; }
+      body.print-report { background: #fff !important; }
+      body.print-report #print-area { display: block; page: informe; font-family: Inter, Arial, sans-serif; color: #1e293b; font-size: 9.5pt; }
+      .pr-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #e30613; padding-bottom: 4mm; margin-bottom: 5mm; }
+      .pr-title { font-size: 15pt; font-weight: 800; } .pr-sub2 { font-size: 9pt; color: #e30613; font-weight: 700; letter-spacing: .04em; }
+      .pr-date { font-size: 8pt; color: #64748b; }
+      .pr-day { margin-bottom: 7mm; }
+      .pr-dayhead { background: #fff7ed; border: 1px solid #fdba74; border-left: 4px solid #f97316; padding: 2mm 3mm; font-size: 10.5pt; margin-bottom: 2mm; break-after: avoid; }
+      .pr-sum { float: right; font-size: 8.5pt; color: #475569; }
+      .pr-t { width: 100%; border-collapse: collapse; table-layout: fixed; }
+      .pr-t th { background: #f1f5f9; font-size: 8pt; text-transform: uppercase; color: #475569; text-align: left; padding: 1.5mm 2mm; border: 1px solid #cbd5e1; }
+      .pr-t td { padding: 1.5mm 2mm; border: 1px solid #e2e8f0; vertical-align: top; word-wrap: break-word; }
+      .pr-jefe { break-inside: avoid; }
+      .pr-j { font-weight: 800; background: #f8fafc; border-left: 3px solid #e30613 !important; }
+      .pr-turno { font-weight: 600; } .pr-sub { font-size: 7.5pt; color: #64748b; font-weight: 400; } .pr-none { color: #cbd5e1; }
+      .pr-foot { font-size: 7.5pt; color: #64748b; margin-top: 3mm; }
+    }
+  </style>
+</head>
+<body class="bg-slate-200/70 text-slate-800 antialiased">
+
+  <div id="toast-box" class="fixed bottom-5 right-5 z-[70] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Modal -->
+  <div id="modal" class="fixed inset-0 bg-slate-900/50 z-[60] hidden items-center justify-center p-4" onmousedown="if(event.target===this) closeModal()">
+    <div id="modal-card" class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="px-5 py-3.5 bg-easy-600 text-white flex items-center justify-between">
+        <h3 id="modal-title" class="font-semibold flex items-center gap-2"></h3>
+        <button onclick="closeModal()" class="p-1 rounded-lg hover:bg-white/10"><i class="ph ph-x text-lg"></i></button>
+      </div>
+      <div id="modal-body" class="max-h-[80vh] overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- Primera vez -->
+  <div id="setup" class="fixed inset-0 bg-gradient-to-br from-easy-700 to-easy-900 z-[65] hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
+      <div class="px-6 py-5 border-b border-slate-100 flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-easy-50 text-easy-600 flex items-center justify-center"><i class="ph-fill ph-storefront text-2xl"></i></div>
+        <div><h3 class="font-bold text-lg">Planilla de personal</h3><p class="text-sm text-slate-500">Configuración inicial</p></div>
+      </div>
+      <div id="setup-body" class="p-6"></div>
+    </div>
+  </div>
+
+  <!-- Encabezado: se va al hacer scroll -->
+  <header class="bg-gradient-to-r from-easy-700 via-easy-600 to-easy-600 text-white no-print">
+    <div class="px-4 py-2.5 flex flex-wrap items-center gap-3">
+      <div class="flex items-center gap-2.5 mr-2">
+        <div class="w-9 h-9 rounded-xl bg-white flex items-center justify-center text-easy-600 shadow"><i class="ph-fill ph-storefront text-xl"></i></div>
+        <div class="leading-tight"><div class="font-bold text-sm tracking-tight">PLANILLA DE PERSONAL</div><div class="text-[11px] text-red-100">Gestión de turnos y francos</div></div>
+      </div>
+      <div id="jefe-tabs" class="flex flex-wrap items-center gap-1 bg-black/15 p-1 rounded-xl border border-white/20"></div>
+      <div id="view-switch" class="flex items-center bg-black/20 p-1 rounded-xl border border-white/15"></div>
+      <div class="ml-auto flex items-center gap-2">
+        <button id="btn-edit" onclick="toggleEdit()"></button>
+        <button onclick="openConfig()" class="px-3 py-2 rounded-xl text-sm font-medium bg-white/10 hover:bg-white/20 border border-white/15 flex items-center gap-1.5"><i class="ph ph-gear-six text-base"></i> Configuración</button>
+        <div class="relative">
+          <button onclick="toggleDataMenu(event)" class="px-3 py-2 rounded-xl text-sm font-medium bg-white/10 hover:bg-white/20 border border-white/15 flex items-center gap-1.5"><i class="ph ph-export text-base"></i> Datos <i class="ph ph-caret-down text-xs"></i></button>
+          <div id="data-menu" class="hidden absolute right-0 mt-1.5 w-60 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 text-slate-700 z-50">
+            <button onclick="exportCSV()" class="w-full px-4 py-2 text-left text-sm hover:bg-easy-50 flex items-center gap-2"><i class="ph ph-file-csv text-emerald-600 text-base"></i> Exportar mes (CSV / Excel)</button>
+            <button onclick="window.print()" class="w-full px-4 py-2 text-left text-sm hover:bg-emerald-50 flex items-center gap-2"><i class="ph ph-printer text-slate-600 text-base"></i> Imprimir planilla</button>
+            <div class="my-1 border-t border-slate-100"></div>
+            <button onclick="exportJSON()" class="w-full px-4 py-2 text-left text-sm hover:bg-emerald-50 flex items-center gap-2"><i class="ph ph-floppy-disk text-blue-600 text-base"></i> Guardar copia de seguridad</button>
+            <label class="w-full px-4 py-2 text-left text-sm hover:bg-emerald-50 flex items-center gap-2 cursor-pointer"><i class="ph ph-upload-simple text-amber-600 text-base"></i> Cargar copia de seguridad
+              <input type="file" accept=".json" class="hidden" onchange="importJSON(event)" /></label>
+            <button onclick="hideDataMenu(); openRestore()" class="w-full px-4 py-2 text-left text-sm hover:bg-easy-50 flex items-center gap-2"><i class="ph ph-clock-counter-clockwise text-slate-600 text-base"></i> Restaurar una copia automática</button>
+            <div class="my-1 border-t border-slate-100"></div>
+
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="bg-easy-800 border-t border-white/10 px-4 py-2 flex flex-wrap items-center gap-3">
+      <div id="year-tabs" class="flex items-center bg-black/20 p-1 rounded-xl border border-white/10"></div>
+      <div class="h-5 w-px bg-white/20"></div>
+      <div id="month-tabs" class="flex items-center gap-1 overflow-x-auto flex-1"></div>
+      <div id="update-chip" class="shrink-0"></div>
+      <div id="sync-chip" class="shrink-0"></div>
+    </div>
+  </header>
+
+  <!-- Aviso: datos sin carpeta de guardado -->
+  <div id="storage-banner" class="hidden no-print"></div>
+
+  <!-- Pincel: fijo arriba mientras se edita -->
+  <div id="edit-bar" class="hidden sticky top-0 z-40 bg-amber-50/95 backdrop-blur border-b-2 border-amber-300 shadow-md no-print">
+    <div class="px-3 pt-1.5 pb-1 flex items-center gap-1.5 overflow-x-auto whitespace-nowrap">
+      <span class="text-[11px] font-bold text-amber-900 uppercase mr-0.5 flex items-center gap-1 shrink-0"><i class="ph-fill ph-paint-brush"></i>Cargar:</span>
+      <div id="brushes" class="flex items-center gap-1.5 shrink-0"></div>
+    </div>
+    <div class="px-3 pb-1.5 flex items-center gap-2 overflow-x-auto whitespace-nowrap">
+      <div id="hour-brush" class="flex items-center gap-1 shrink-0"></div>
+      <div id="brush-hint" class="flex-1 min-w-0 truncate text-[11px] text-amber-800 px-2"></div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button onclick="undo()" title="Deshacer (Ctrl+Z)" class="px-2 py-1 rounded-lg text-xs font-medium bg-white border border-slate-300 hover:bg-slate-50 flex items-center gap-1"><i class="ph ph-arrow-u-up-left"></i> Deshacer</button>
+        <button onclick="openFrancos()" title="Cargar francos automáticamente" class="px-2 py-1 rounded-lg text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700 flex items-center gap-1"><i class="ph ph-calendar-check"></i> Francos auto.</button>
+        <button onclick="addPerson()" class="px-2 py-1 rounded-lg text-xs font-medium bg-white border border-slate-300 hover:bg-slate-50 flex items-center gap-1"><i class="ph ph-user-plus"></i> Agregar empleado</button>
+        <button onclick="toggleEdit()" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-easy-600 text-white hover:bg-easy-700 flex items-center gap-1"><i class="ph ph-check"></i> Listo</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="px-3 sm:px-4 py-3 space-y-4">
+   <div id="view-panel" class="hidden space-y-4"></div>
+   <div id="view-planilla" class="space-y-4">
+
+    <!-- Grilla -->
+    <section class="bg-white rounded-2xl border border-slate-300 shadow-md">
+      <div class="px-4 py-2.5 rounded-t-2xl bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <i class="ph-duotone ph-table text-easy-600 text-lg"></i>
+          <h2 class="font-bold text-sm text-slate-800"><span id="grid-title"></span></h2>
+          <div id="grid-alerts" class="flex flex-wrap gap-1.5 ml-2"></div>
+        </div>
+        <div class="relative group no-print">
+          <button class="text-xs font-medium text-slate-500 hover:text-slate-800 flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-white"><i class="ph ph-info text-sm"></i> Referencias</button>
+          <div id="legend" class="hidden group-hover:flex absolute right-0 top-full mt-1 z-50 w-[560px] flex-wrap gap-2 p-3 bg-white rounded-xl shadow-xl border border-slate-200 text-[13px] font-medium text-slate-700"></div>
+        </div>
+      </div>
+      <div id="grid-wrap" class="rounded-b-2xl">
+        <table id="grid" class="w-full text-xs select-none" style="border-collapse:separate;border-spacing:0"></table>
+      </div>
+    </section>
+
+    <!-- Feriados / cierres + resumen -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-5 bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-bold text-sm flex items-center gap-2"><i class="ph-duotone ph-calendar-star text-amber-600 text-lg"></i> Feriados y cierres del mes</h3>
+          <div class="flex gap-1.5">
+            <button onclick="openAddHoliday()" class="text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-1 rounded-lg flex items-center gap-1"><i class="ph ph-plus"></i> Feriado</button>
+            <button onclick="openAddClosure()" class="text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 px-2.5 py-1 rounded-lg flex items-center gap-1"><i class="ph ph-plus"></i> Cierre</button>
+          </div>
+        </div>
+        <div id="events-list" class="space-y-1.5"></div>
+      </div>
+      <div class="lg:col-span-7 space-y-3">
+        <div id="kpis" class="grid grid-cols-2 md:grid-cols-4 gap-2"></div>
+        <div id="changes" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      </div>
+    </section>
+
+    <!-- Balance -->
+    <section class="bg-white rounded-2xl border border-slate-300 shadow-md overflow-hidden">
+      <div class="px-4 py-3 bg-slate-50/80 border-b border-slate-200">
+        <h3 class="font-bold text-sm flex items-center gap-2"><i class="ph-duotone ph-chart-pie-slice text-easy-600 text-lg"></i> Balance por persona — mes y año <span id="bal-year"></span></h3>
+      </div>
+      <div class="overflow-x-auto"><table id="balance" class="w-full text-xs"></table></div>
+    </section>
+
+   </div>
+    <footer class="text-center text-[11px] text-slate-400 py-2 no-print">Los cambios se guardan solos en este navegador. Hacé una copia de seguridad desde "Datos" de vez en cuando.</footer>
+  </main>
+
+  <script>
+const SEED = {"months": {"2024-02": {"year": 2024, "month": 2, "daysCount": 29, "employees": [], "sheet": "FEB-24"}, "2024-03": {"year": 2024, "month": 3, "daysCount": 31, "employees": [], "sheet": "MAR-24"}, "2024-04": {"year": 2024, "month": 4, "daysCount": 30, "employees": [], "sheet": "ABR-24"}, "2024-05": {"year": 2024, "month": 5, "daysCount": 31, "employees": [], "sheet": "MAY-24"}, "2024-06": {"year": 2024, "month": 6, "daysCount": 30, "employees": [], "sheet": "JUN-24"}, "2024-07": {"year": 2024, "month": 7, "daysCount": 31, "employees": [], "sheet": "JUL-24"}, "2024-08": {"year": 2024, "month": 8, "daysCount": 31, "employees": [], "sheet": "AGO-24"}, "2024-09": {"year": 2024, "month": 9, "daysCount": 30, "employees": [], "sheet": "SEP-24"}, "2024-10": {"year": 2024, "month": 10, "daysCount": 31, "employees": [], "sheet": "OCT-24"}, "2024-11": {"year": 2024, "month": 11, "daysCount": 30, "employees": [], "sheet": "NOV-24"}, "2024-12": {"year": 2024, "month": 12, "daysCount": 31, "employees": [], "sheet": "DIC-24"}, "2025-01": {"year": 2025, "month": 1, "daysCount": 31, "employees": [], "sheet": "ENE-25"}, "2025-02": {"year": 2025, "month": 2, "daysCount": 28, "employees": [], "sheet": "FEB-25"}, "2025-03": {"year": 2025, "month": 3, "daysCount": 31, "employees": [], "sheet": "MAR-25"}, "2025-04": {"year": 2025, "month": 4, "daysCount": 30, "employees": [], "sheet": "ABR-25"}, "2025-05": {"year": 2025, "month": 5, "daysCount": 31, "employees": [], "sheet": "MAY-25"}, "2025-06": {"year": 2025, "month": 6, "daysCount": 30, "employees": [], "sheet": "JUN-25"}, "2025-07": {"year": 2025, "month": 7, "daysCount": 31, "employees": [], "sheet": "JUL-25"}, "2025-08": {"year": 2025, "month": 8, "daysCount": 31, "employees": [], "sheet": "AGO-25"}, "2025-09": {"year": 2025, "month": 9, "daysCount": 30, "employees": [], "sheet": "SEP-25"}, "2025-10": {"year": 2025, "month": 10, "daysCount": 31, "employees": [], "sheet": "OCT-25"}, "2025-11": {"year": 2025, "month": 11, "daysCount": 30, "employees": [], "sheet": "NOV-25"}, "2025-12": {"year": 2025, "month": 12, "daysCount": 31, "employees": [], "sheet": "DIC-25"}, "2026-01": {"year": 2026, "month": 1, "daysCount": 31, "employees": [], "sheet": "ENE-26"}, "2026-02": {"year": 2026, "month": 2, "daysCount": 28, "employees": [], "sheet": "FEB-26"}, "2026-03": {"year": 2026, "month": 3, "daysCount": 31, "employees": [], "sheet": "MAR-26"}, "2026-04": {"year": 2026, "month": 4, "daysCount": 30, "employees": [], "sheet": "ABRIL-26"}, "2026-05": {"year": 2026, "month": 5, "daysCount": 31, "employees": [], "sheet": "MAYO-26"}, "2026-06": {"year": 2026, "month": 6, "daysCount": 30, "employees": [], "sheet": "JUN-26"}, "2026-07": {"year": 2026, "month": 7, "daysCount": 31, "employees": [], "sheet": "JUL-26"}, "2026-08": {"year": 2026, "month": 8, "daysCount": 31, "employees": [], "sheet": "AGO-26"}, "2026-09": {"year": 2026, "month": 9, "daysCount": 30, "employees": [], "sheet": "SEP-26"}, "2026-10": {"year": 2026, "month": 10, "daysCount": 31, "employees": [], "sheet": "OCT-26"}, "2026-11": {"year": 2026, "month": 11, "daysCount": 30, "employees": [], "sheet": "NOV-26"}, "2026-12": {"year": 2026, "month": 12, "daysCount": 31, "employees": [], "sheet": "DIC-26"}, "2027-01": {"year": 2027, "month": 1, "daysCount": 31, "employees": [], "sheet": "ENE-27"}, "2027-02": {"year": 2027, "month": 2, "daysCount": 28, "employees": [], "sheet": "FEB-27"}, "2027-03": {"year": 2027, "month": 3, "daysCount": 31, "employees": [], "sheet": "MAR-27"}}, "holidays": {"2024-03-24": "DIA DE LA MEMORIA", "2024-03-29": "VIERNES SANTO", "2024-04-01": "TURISTICO", "2024-04-02": "VETERANOS DE MALVINAS", "2024-05-01": "CERRADO", "2024-05-25": "REVOLUCION DE MAYO", "2024-06-17": "INMORTALIDAD GUEMES", "2024-06-20": "INMORTALIDAD BELGRANO", "2024-06-21": "TURISTICO", "2024-07-09": "Dia de la independencia", "2024-08-17": "INMORTALIDAD SAN MARTIN", "2024-09-04": "M", "2024-10-12": "DIA DE LA RAZA", "2025-03-03": "CARNAVAL", "2025-03-04": "CARNAVAL", "2025-03-24": "DIA NACIONAL DE LA MEMORIA POR LA VERDAD Y LA JUSTICIA", "2025-04-02": "DIA DEL VETERANO Y CAIDOS EN MALVINAS", "2025-04-18": "VIERNES SANTO", "2025-05-01": "DIA DEL TRABAJADOR", "2025-05-25": "REVOLUCION DE MAYO", "2025-06-16": "GUEMES", "2025-06-20": "BELGRANO", "2025-07-09": "DIA DE LA INDEPENDENCIA", "2025-10-10": "FERIADO", "2025-11-24": "DIA DE LA SOBERANIA", "2025-12-08": "INMACULADA CONCEPCION DE MARIA", "2025-12-25": "NAVIDAD-CERRADO", "2026-02-16": "CARNAVAL", "2026-02-17": "CARNAVAL", "2026-05-01": "DIA DEL TRABAJADOR", "2026-05-25": "REVOLUCION DE MAYO", "2026-06-15": "Inmortalidad Guemes", "2026-06-20": "Inmortalidad Belgrano", "2026-07-09": "Dia de la Independencia", "2026-08-17": "Inmortalidad San Martin", "2026-11-09": "Recibimiento al PAPA", "2026-11-10": "Recibimiento al PAPA", "2027-02-08": "FERIADO CARNAVAL", "2027-02-09": "FERIADO CARNAVAL", "2027-03-24": "MEMORIA DE LA VERDAD Y JUSTICIA", "2027-03-26": "VIERNES SANTO"}};
+const KEY = 'planilla_easy_v1';
+const KEY_V3 = 'planilla_easy_x3';
+const KEY_V2 = 'planilla_easy_x2';
+const STATUS = ['F', 'FC', 'FT', 'V', 'L', 'M', 'FER', 'X', 'T'];
+const STATUS_NAME = { F: 'Franco', FC: 'Franco compensatorio', V: 'Vacaciones', L: 'Licencia', M: 'Médico', FT: 'Franco trabajado (se paga, no compensa)', FER: 'Feriado, no trabaja', X: 'Cerrado' };
+const STATUS_CLS = { F: 'bg-sky-100 text-sky-800', FC: 'bg-indigo-100 text-indigo-800', V: 'bg-amber-100 text-amber-800', L: 'bg-purple-100 text-purple-800', M: 'bg-rose-100 text-rose-800', FT: 'bg-teal-200 text-teal-900 ring-1 ring-teal-600', FER: 'bg-amber-200 text-amber-900', X: 'bg-slate-700 text-white' };
+const DOW = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+const DOW_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const MONTHS = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const FRANCO_ALERT = 3;
+
+let data = null;
+let edit = false;
+let tool = '';          // '' = trabaja con su horario; estado (F, FC, V, L, M, FER, X); o un horario "HH:MM-HH:MM"
+let cur = { jid: null, mk: null };
+let undoStack = [];
+let drag = null;
+let setupState = { n: 1, names: ['Jefe 1'], source: 'empty' };
+
+const pad2 = n => String(n).padStart(2, '0');
+const mkOf = (y, m) => `${y}-${pad2(m)}`;
+const clone = o => JSON.parse(JSON.stringify(o));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const prevKey = mk => { let [y, m] = mk.split('-').map(Number); m--; if (!m) { m = 12; y--; } return mkOf(y, m); };
+const todayKey = () => { const t = new Date(); return mkOf(t.getFullYear(), t.getMonth() + 1); };
+
+// ---------- Horas ----------
+// "7", "7:30", "15:30" -> minutos del día
+function toMin(t) {
+  const m = /^(\d{1,2})(?::(\d{2}))?$/.exec(String(t || '').trim());
+  if (!m) return NaN;
+  return (+m[1]) * 60 + (+(m[2] || 0));
+}
+const fromMin = n => pad2(Math.floor(n / 60)) + ':' + pad2(n % 60);
+// "7-15", "7:00 - 15:30" -> "07:00-15:00" (o null si no es válido)
+function normH(s) {
+  const p = String(s || '').replace(/\s+/g, '').replace(/–/g, '-').split('-');
+  if (p.length !== 2) return null;
+  const a = toMin(p[0]), b = toMin(p[1]);
+  if (isNaN(a) || isNaN(b) || b <= a) return null;
+  return fromMin(a) + '-' + fromMin(b);
+}
+const isH = v => !!v && !STATUS.includes(v) && normH(v) !== null;
+const hStart = h => toMin(h.split('-')[0]);
+const hEnd = h => toMin(h.split('-')[1]);
+const fmtT = t => { const [h, m] = t.split(':').map(Number); return m ? `${h}:${pad2(m)}` : `${h}`; };
+const fmtH = h => h ? `${fmtT(h.split('-')[0])} a ${fmtT(h.split('-')[1])}` : '';
+const fmtHs = h => h ? `${fmtT(h.split('-')[0])}-${fmtT(h.split('-')[1])}` : '';
+
+// Horarios ya usados en la planilla (para elegir rápido)
+function usedHours() {
+  const set = new Set();
+  Object.values(data.blocks).forEach(b => Object.values(b).forEach(m => m.employees.forEach(e => set.add(e.h))));
+  (data.customH || []).forEach(h => set.add(h));
+  return [...set].filter(Boolean).sort();
+}
+
+// ---------- Datos ----------
+function monthsFromSeed() {
+  const o = {};
+  Object.entries(SEED.months).forEach(([k, v]) => o[k] = { year: v.year, month: v.month, daysCount: v.daysCount });
+  return o;
+}
+// El Excel no tiene horarios: pongo una base por turno que cada persona después ajusta.
+function buildData(names, source) {
+  const months = monthsFromSeed();
+  const jefes = names.map((name, i) => ({ id: 'j' + (i + 1), name }));
+  const blocks = {};
+  jefes.forEach((j, i) => {
+    blocks[j.id] = {};
+    Object.keys(months).forEach(mk => {
+      let emps = [];
+      if (i === 0 && source === 'excel' && SEED.months[mk]) {
+        emps = SEED.months[mk].employees.map(e => ({ name: e.name, h: e.shift === 'M' ? '06:00-14:00' : '14:00-22:00', days: clone(e.days) }));
+      }
+      blocks[j.id][mk] = { employees: emps };
+    });
+  });
+  return { v: 4, jefes, customH: [], settings: { closedWeekdays: [], minCover: 2, checkMorning: '10:00', checkAfternoon: '18:00', shiftAM: '06:00-14:00', shiftPM: '14:00-22:00', minHours: 6 }, holidays: { ...SEED.holidays }, closedDates: {}, months, blocks };
+}
+// Lleva cualquier dato guardado a la forma v4 (horas normalizadas)
+function normalizeData(p) {
+  const s = p.settings || {};
+  p.settings = {
+    closedWeekdays: s.closedWeekdays || [],
+    minCover: s.minCover || 2,
+    checkMorning: typeof s.checkMorning === 'number' ? `${s.checkMorning}:00` : (s.checkMorning || '10:00'),
+    checkAfternoon: typeof s.checkAfternoon === 'number' ? `${s.checkAfternoon}:00` : (s.checkAfternoon || '18:00'),
+    shiftAM: s.shiftAM || '06:00-14:00', shiftPM: s.shiftPM || '14:00-22:00', minHours: s.minHours || 6
+  };
+  p.customH = p.customH || [];
+  Object.values(p.blocks).forEach(b => Object.values(b).forEach(m => m.employees.forEach(e => {
+    e.h = normH(e.h) || '06:00-14:00';
+    Object.keys(e.days || {}).forEach(d => {
+      const v = e.days[d];
+      if (v === 'x') e.days[d] = 'X';
+      else if (!STATUS.includes(v)) { const n = normH(v); if (n) e.days[d] = n; else delete e.days[d]; }
+    });
+  })));
+  p.closedDates = p.closedDates || {};
+  p.patterns = p.patterns || {};
+  p.settings.closedWeekdays = []; // el local abre todos los días
+  if (!Array.isArray(p.settings.fixedClosures)) p.settings.fixedClosures = [['01-01', 'Año Nuevo'], ['05-01', 'Día del Trabajador'], ['12-25', 'Navidad']];
+  p.settings.empCom = p.settings.empCom || {};
+  p.v = 4;
+  return p;
+}
+function migrateV2(p) {
+  const out = buildData(p.jefes.map(j => j.name), 'empty');
+  out.jefes = p.jefes;
+  out.settings.closedWeekdays = p.closedWeekdays || [];
+  out.holidays = p.holidays || out.holidays;
+  out.months = p.months;
+  out.blocks = {};
+  Object.keys(p.blocks).forEach(jid => {
+    out.blocks[jid] = {};
+    Object.keys(p.blocks[jid]).forEach(mk => {
+      out.blocks[jid][mk] = { employees: p.blocks[jid][mk].employees.map(e => ({ name: e.name, h: e.shift === 'M' ? '06:00-14:00' : '14:00-22:00', days: Object.fromEntries(Object.entries(e.days || {}).filter(([d, v]) => v && v !== 'OK').map(([d, v]) => [d, v === 'x' ? 'X' : v])) })) };
+    });
+  });
+  return out;
+}
+function loadSaved() {
+  try {
+    const p4 = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (p4 && p4.v === 4 && p4.jefes) return normalizeData(p4);
+    const p3 = JSON.parse(localStorage.getItem(KEY_V3) || 'null');
+    if (p3 && p3.v === 3 && p3.jefes) return normalizeData(p3);
+    const p2 = JSON.parse(localStorage.getItem(KEY_V2) || 'null');
+    if (p2 && p2.v === 2 && p2.jefes) return normalizeData(migrateV2(p2));
+  } catch (e) {}
+  return null;
+}
+function saveData() {
+  try { localStorage.setItem(KEY, JSON.stringify(data)); }
+  catch (e) { toast('No se pudo guardar en el navegador', 'warn'); }
+}
+function ensureMonth(mk) {
+  if (!data.months[mk]) {
+    const [y, m] = mk.split('-').map(Number);
+    data.months[mk] = { year: y, month: m, daysCount: new Date(y, m, 0).getDate() };
+  }
+}
+function getBlock(jid, mk) {
+  ensureMonth(mk);
+  data.blocks[jid] ||= {};
+  data.blocks[jid][mk] ||= { employees: [] };
+  return data.blocks[jid][mk];
+}
+
+// ---------- Vista de un mes ----------
+// Celda: {t:'work', h, own} trabaja | {t:'opt', h} feriado: a confirmar | {t:'st', s} estado | {t:'closed'}
+function cellOf(e, d, closed, hol) {
+  const v = e.days[d];
+  if (closed) return { t: 'closed' };
+  // FT: franco trabajado. Trabaja con su horario habitual, se le paga ese día y no genera compensatorio.
+  if (v === 'FT') return { t: 'work', h: e.h, own: false, ft: true };
+  // T: confirmado que trabaja con su horario habitual (se usa en feriados)
+  if (v === 'T') return { t: 'work', h: e.h, own: false };
+  if (v && STATUS.includes(v)) return { t: v === 'X' ? 'closed' : 'st', s: v };
+  if (v && isH(v)) return { t: 'work', h: v, own: true };
+  if (closed) return { t: 'closed' };
+  if (hol) return { t: 'opt', h: e.h };
+  return { t: 'work', h: e.h, own: false };
+}
+// Motivo por el que el local cierra ese día (o null). Vale para todos los jefes y empleados.
+function closedReason(iso) {
+  const st = data.settings, cd = data.closedDates[iso];
+  if (cd) return typeof cd === 'string' ? cd : (data.holidays[iso] || 'Cierre del local');
+  const fx = (st.fixedClosures || []).find(f => f[0] === iso.slice(5));
+  if (fx) return fx[1] || 'Cierre anual';
+  if ((st.empCom || {})[iso.slice(0, 4)] === iso) return 'Día del Empleado de Comercio';
+  return null;
+}
+function buildView(jid, mk) {
+  ensureMonth(mk);
+  const m = data.months[mk];
+  const emps = getBlock(jid, mk).employees;
+  const days = [];
+  for (let d = 1; d <= m.daysCount; d++) {
+    const dow = new Date(m.year, m.month - 1, d).getDay();
+    let closed = data.settings.closedWeekdays.includes(dow) || !!closedReason(`${mk}-${pad2(d)}`);
+    if (!closed && emps.length && emps.every(e => e.days[d] === 'X')) closed = true;
+    days.push({ d, dow, weekend: dow === 0 || dow === 6, hol: data.holidays[`${mk}-${pad2(d)}`] || null, closed });
+  }
+  const cells = emps.map(e => days.map(dd => cellOf(e, dd.d, dd.closed, !!dd.hol)));
+  return { jid, mk, m, emps, days, cells };
+}
+
+// Una persona cubre un turno si trabaja al menos X horas (6 por defecto) dentro del horario del turno
+function overlapMin(h, shift) { return Math.max(0, Math.min(hEnd(h), hEnd(shift)) - Math.max(hStart(h), hStart(shift))); }
+function coversShift(h, shift) { const need = Math.min((data.settings.minHours || 6) * 60, hEnd(shift) - hStart(shift)); return overlapMin(h, shift) >= need; }
+function isMorningPerson(h) { return overlapMin(h, data.settings.shiftAM) >= overlapMin(h, data.settings.shiftPM); }
+function metrics(view) {
+  const st = data.settings, minCover = st.minCover;
+  const res = { openDays: 0, closedDays: 0, morning: [], afternoon: [], total: [], opt: [], critical: [] };
+  view.days.forEach((dd, j) => {
+    let am = 0, pm = 0, tot = 0, opt = 0;
+    view.cells.forEach(row => {
+      const c = row[j];
+      if (c.t === 'opt') { opt++; return; }
+      if (c.t !== 'work') return;
+      tot++;
+      if (coversShift(c.h, st.shiftAM)) am++;
+      if (coversShift(c.h, st.shiftPM)) pm++;
+    });
+    res.morning.push(dd.closed ? 0 : am);
+    res.afternoon.push(dd.closed ? 0 : pm);
+    res.total.push(dd.closed ? 0 : tot);
+    res.opt.push(dd.closed ? 0 : opt);
+    if (dd.closed) { res.closedDays++; return; }
+    res.openDays++;
+    const why = [];
+    if (am < minCover) why.push(`mañana: ${am}`);
+    if (pm < minCover) why.push(`tarde: ${pm}`);
+    if (why.length) res.critical.push({ day: dd.d, label: `Día ${dd.d} (${why.join(' · ')})` });
+  });
+  return res;
+}
+
+// Francos seguidos (3 o más). Los días cerrados no cortan la racha; se mira también el mes anterior.
+// Alerta de francos seguidos:
+// - si el empleado tiene estructura guardada, solo avisa cuando hay 3+ francos seguidos que NO son todos de su estructura
+// - si no tiene estructura, avisa desde 5 francos seguidos (4 es normal cuando el ciclo junta sáb-dom con lun-mar)
+function francoWarnings(jid, mk) {
+  const keys = [prevKey(mk), mk].filter(k => data.months[k]);
+  const byName = {};
+  keys.forEach(k => {
+    const v = buildView(jid, k);
+    v.emps.forEach((e, i) => {
+      const arr = (byName[e.name] ||= []);
+      v.days.forEach((dd, j) => arr.push({ k, d: dd.d, c: v.cells[i][j], closed: dd.closed }));
+    });
+  });
+  const res = {};
+  Object.entries(byName).forEach(([name, arr]) => {
+    let run = [];
+    const flush = () => {
+      const pat = typeof getPat === 'function' ? getPat(jid, name) : null;
+      const planned = pat && run.every(x => patIsFranco(pat, dnOf(`${x.k}-${pad2(x.d)}`)));
+      const flag = pat ? (run.length >= FRANCO_ALERT && !planned) : run.length >= 5;
+      if (flag) run.forEach(x => { if (x.k === mk) (res[name] ||= new Set()).add(x.d); });
+      run = [];
+    };
+    arr.forEach(x => {
+      if (x.c.t === 'st' && (x.c.s === 'F' || x.c.s === 'FC')) run.push(x);
+      else if (x.closed) { /* transparente */ }
+      else flush();
+    });
+    flush();
+  });
+  return res;
+}
+
+function annualTotals(jid, year) {
+  const out = {};
+  Object.keys(data.months).filter(k => data.months[k].year === year).forEach(mk => {
+    const v = buildView(jid, mk);
+    v.emps.forEach((e, i) => {
+      const s = (out[e.name] ||= { V: 0, F: 0 });
+      v.cells[i].forEach(c => {
+        if (c.t === 'st' && c.s === 'V') s.V++;
+        if (c.t === 'st' && (c.s === 'F' || c.s === 'FC')) s.F++;
+      });
+    });
+  });
+  return out;
+}
+
+// ================= Interfaz v5 =================
+const DOW1 = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
+const MON3 = ['', 'ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
+// Estilo de cada estado en la grilla
+const ST = {
+  F:   { sq: 'bg-sky-300 text-sky-950 border border-sky-400', btn: 'bg-sky-300 text-sky-950 border-sky-400', name: 'Franco' },
+  FC:  { sq: 'bg-indigo-300 text-indigo-950 border border-indigo-400', btn: 'bg-indigo-300 text-indigo-950 border-indigo-400', name: 'Franco compensatorio' },
+  FT:  { sq: 'bg-teal-500 text-white', btn: 'bg-teal-500 text-white border-teal-600', name: 'Franco trabajado (se paga)' },
+  V:   { sq: 'bg-amber-300 text-amber-950 border border-amber-400', btn: 'bg-amber-300 text-amber-950 border-amber-400', name: 'Vacaciones' },
+  L:   { sq: 'bg-purple-300 text-purple-950 border border-purple-400', btn: 'bg-purple-300 text-purple-950 border-purple-400', name: 'Licencia' },
+  M:   { sq: 'bg-rose-300 text-rose-950 border border-rose-400', btn: 'bg-rose-300 text-rose-950 border-rose-400', name: 'Médico' },
+  FER: { sq: 'bg-orange-500 text-white', btn: 'bg-orange-500 text-white border-orange-600', name: 'Feriado, no trabaja' },
+  X:   { sq: 'bg-slate-300 text-slate-600', btn: 'bg-slate-700 text-white border-slate-800', name: 'Cerrado (todo el local)' }
+};
+const BRUSHES = [['', 'Trabaja'], ['F', 'F'], ['FC', 'FC'], ['FT', 'FT'], ['V', 'V'], ['L', 'L'], ['M', 'M'], ['FER', 'FER']];
+let viewYear = null;
+
+function renderAll() {
+  if (!data) return;
+  if (!data.months[cur.mk]) cur.mk = Object.keys(data.months).sort().pop();
+  if (!data.jefes.some(j => j.id === cur.jid)) cur.jid = data.jefes[0].id;
+  viewYear = data.months[cur.mk].year;
+  const view = buildView(cur.jid, cur.mk);
+  const m = metrics(view);
+  const warn = francoWarnings(cur.jid, cur.mk);
+  renderHeader();
+  const vs = (k, ic, t) => `<button onclick="setView('${k}')" class="px-3 py-1 rounded-lg text-sm flex items-center gap-1.5 ${viewMode === k ? 'tab-on' : 'text-red-50 hover:bg-white/10'}"><i class="ph ${ic}"></i>${t}</button>`;
+  document.getElementById('view-switch').innerHTML = vs('planilla', 'ph-table', 'Planilla') + vs('panel', 'ph-chart-bar', 'Panel de jefes');
+  document.getElementById('view-panel').classList.toggle('hidden', viewMode !== 'panel');
+  document.getElementById('view-planilla').classList.toggle('hidden', viewMode === 'panel');
+  if (viewMode === 'panel') { renderEditBar(); renderPanel(); return; }
+  renderEditBar();
+  renderGrid(view, m, warn);
+  renderEvents(view);
+  renderKPIs(view, m, warn);
+  renderBalance(view);
+  renderSyncChip();
+}
+
+// ---------- Encabezado ----------
+function renderHeader() {
+  document.getElementById('jefe-tabs').innerHTML = data.jefes.map(j =>
+    `<button onclick="selectJefe('${j.id}')" class="px-3 py-1 rounded-lg text-sm ${j.id === cur.jid && viewMode !== 'panel' ? 'tab-on' : 'text-red-50 hover:bg-white/10'}">${esc(j.name)}</button>`).join('');
+  const b = document.getElementById('btn-edit');
+  b.innerHTML = edit ? '<i class="ph-fill ph-pencil-simple text-base"></i> Editando' : '<i class="ph ph-pencil-simple text-base"></i> Editar planilla';
+  b.className = 'px-3.5 py-2 rounded-xl text-sm font-semibold flex items-center gap-1.5 border ' + (edit ? 'bg-amber-400 text-amber-950 border-amber-300' : 'bg-white text-easy-600 hover:bg-easy-50 border-white');
+  const years = [...new Set(Object.values(data.months).map(m => m.year))].sort();
+  document.getElementById('year-tabs').innerHTML = years.map(y =>
+    `<button onclick="selectYear(${y})" class="px-3 py-1 rounded-lg text-xs ${y === viewYear ? 'tab-on' : 'text-red-100 hover:text-white'}">${y}</button>`).join('')
+    + `<button onclick="addYear()" title="Agregar el año ${years[years.length - 1] + 1} completo" class="px-2.5 py-1 rounded-lg text-xs text-red-50 hover:bg-white/10"><i class="ph ph-plus"></i> Año</button>`;
+  const months = Object.keys(data.months).filter(k => data.months[k].year === viewYear).sort();
+  document.getElementById('month-tabs').innerHTML = months.map(k =>
+    `<button onclick="jumpMonth('${k}')" class="px-3 py-1 rounded-lg text-xs whitespace-nowrap ${k === cur.mk ? 'bg-white text-easy-600 font-bold shadow' : 'text-red-50 bg-white/5 hover:bg-white/15'}">${MON3[data.months[k].month]}</button>`).join('')
+    + `<button onclick="addNextMonth()" title="Crear el mes siguiente al último" class="px-2.5 py-1 rounded-lg text-xs text-red-50 border border-dashed border-white/40 hover:bg-white/10 whitespace-nowrap"><i class="ph ph-plus"></i> Mes</button>`;
+}
+
+// ---------- Barra de pincel ----------
+function renderEditBar() {
+  const bar = document.getElementById('edit-bar');
+  bar.classList.toggle('hidden', !edit);
+  setTimeout(syncStickTop, 0);
+  document.getElementById('grid').classList.toggle('editing', edit);
+  document.getElementById('grid').classList.toggle('brush-X', edit && tool === 'X');
+  if (!edit) return;
+  const on = v => tool === v ? 'on' : '';
+  document.getElementById('brushes').innerHTML = BRUSHES.map(([v, label]) => {
+    const cls = v === '' ? 'bg-white text-emerald-800 border-emerald-400' : ST[v].btn;
+    const icon = v === '' ? '<span class="dot"></span>' : '';
+    const full = { F: 'Franco', FC: 'Compensatorio', FT: 'Franco trabajado', V: 'Vacaciones', L: 'Licencia', M: 'Médico', FER: 'Feriado, no trabaja' }[v];
+    return `<button onclick="pickTool('${v}')" title="${v === 'FER' ? 'Solo en días feriados' : v === '' ? 'Trabaja con su horario habitual' : v === 'FC' ? 'Franco compensatorio' : ''}" class="brush ${on(v)} px-2.5 py-1 rounded-lg text-xs font-bold border flex items-center ${v === '' ? 'gap-1' : ''} ${cls}">${icon}<span>${label}</span>${full ? `<span class="lbl font-semibold">${full}</span>` : ''}</button>`;
+  }).join('');
+  // Sin horarios predeterminados: solo se muestra el que está en uso
+  const chips = isH(tool) ? `<span class="brush on px-2 py-1 rounded-lg text-[11px] font-semibold bg-emerald-800 text-white border border-emerald-900 flex items-center gap-1"><i class="ph ph-clock"></i>${fmtHs(tool)}<button onclick="pickTool(null)" title="Dejar de usar este horario" class="ml-1 opacity-80 hover:opacity-100"><i class="ph ph-x"></i></button></span>` : '';
+  document.getElementById('hour-brush').innerHTML = `
+    <span class="text-[11px] font-semibold text-amber-900">Horario:</span>
+    <input id="hb-from" type="time" class="w-[84px] px-1 py-0.5 rounded-lg border border-slate-300 text-[11px]" />
+    <span class="text-[11px]">a</span>
+    <input id="hb-to" type="time" class="w-[84px] px-1 py-0.5 rounded-lg border border-slate-300 text-[11px]" />
+    <button onclick="useNewHour()" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-400 hover:bg-slate-50">Usar</button>
+    ${chips}`;
+  const hint = tool === null ? 'Elegí qué cargar y después hacé clic en un día, o arrastrá para cargar varios días seguidos (ej. vacaciones).'
+    : tool === 'FER' ? 'Feriado, no trabaja: solo se puede poner en los días feriados (columna naranja).'
+    : tool === '' ? 'Trabaja: deja el día con su horario habitual. En un feriado queda confirmado que viene.'
+    : isH(tool) ? `Horario ${fmtH(tool)} solo para los días que marques. Se ve en verde oscuro.`
+    : `${ST[tool].name}: clic en un día o arrastrá sobre varios.`;
+  document.getElementById('brush-hint').textContent = hint;
+}
+
+// ---------- Grilla ----------
+function cellHtml(c, dd, e) {
+  if (c.t === 'closed') return `<div class="sq ${ST.X.sq}" title="Local cerrado">X</div>`;
+  if (c.t === 'st') return `<div class="sq ${ST[c.s].sq}" title="${esc(e.name)} · día ${dd.d}: ${ST[c.s].name}">${c.s}</div>`;
+  if (c.t === 'opt') return `<div class="sq optq border border-dashed border-amber-500 bg-amber-50 text-amber-700" title="${esc(e.name)} · feriado: ¿trabaja? (sin definir)">?</div>`;
+  if (c.ft) return `<div class="sq ${ST.FT.sq}" title="${esc(e.name)} · día ${dd.d}: franco trabajado, ${fmtH(c.h)}">FT</div>`;
+  if (c.own) return `<div class="sq bg-emerald-700 text-white" title="${esc(e.name)} · día ${dd.d}: trabaja ${fmtH(c.h)} (cambio de horario)"><i class="ph-bold ph-clock text-[13px]"></i></div>`;
+  return `<div class="sq" title="${esc(e.name)} · día ${dd.d}: trabaja ${fmtH(c.h)}"><span class="dot"></span></div>`;
+}
+function renderGrid(view, m, warn) {
+  const mm = view.m;
+  document.getElementById('grid-title').innerHTML = `${MONTHS[mm.month]} ${mm.year} <span class="text-slate-400 font-medium">· ${esc(data.jefes.find(j => j.id === cur.jid).name)}</span>`;
+  const minCover = data.settings.minCover;
+  const n = view.days.length;
+  const colBg = dd => dd.closed ? 'bg-slate-100' : dd.hol ? 'bg-amber-50' : dd.weekend ? 'bg-slate-50' : '';
+
+  let h = `<thead><tr class="bg-slate-100 text-slate-800">
+    <th class="col-l bg-slate-100 text-left px-3 py-2 font-bold w-[170px] min-w-[170px] border-r border-b border-slate-200">Colaborador</th>`;
+  view.days.forEach((dd, j) => {
+    const bg = dd.closed ? 'bg-slate-300 text-slate-600' : dd.hol ? 'bg-orange-500 text-white' : dd.weekend ? 'bg-slate-200' : 'bg-slate-100';
+    const tip = dd.closed ? `Local cerrado: ${closedReason(`${view.mk}-${pad2(dd.d)}`) || ''}` : dd.hol ? `Feriado: ${dd.hol}` : '';
+    h += `<th data-cd="${j}" class="c ${bg} py-1 border-b border-slate-200" title="${esc(tip)}">
+      <div class="text-[10px] ${dd.hol ? 'text-orange-100' : dd.weekend ? 'text-easy-600 font-semibold' : 'text-slate-500'}">${DOW1[dd.dow]}</div>
+      <div class="text-xs font-extrabold">${dd.d}</div>
+      <div class="h-3 text-[10px] leading-3">${dd.closed ? '<i class="ph-bold ph-lock-simple"></i>' : dd.hol ? '<i class="ph-fill ph-star"></i>' : ''}</div></th>`;
+  });
+  h += `</tr></thead><tbody>`;
+
+  const isAM = i => isMorningPerson(view.emps[i].h);
+  const blocks = [
+    { label: 'Turno mañana', range: fmtH(data.settings.shiftAM), tone: 'am', icon: '<i class="ph-fill ph-sun text-amber-500 text-base"></i>', badge: 'bg-white text-amber-800 border border-amber-300', list: view.emps.map((e, i) => i).filter(isAM), cov: m.morning, covLabel: `Cubren la mañana` },
+    { label: 'Turno tarde', range: fmtH(data.settings.shiftPM), tone: 'pm', icon: '<i class="ph-fill ph-moon-stars text-purple-600 text-base"></i>', badge: 'bg-white text-purple-800 border border-purple-300', list: view.emps.map((e, i) => i).filter(i => !isAM(i)), cov: m.afternoon, covLabel: `Cubren la tarde` }
+  ];
+  blocks.forEach(b => {
+    const band = b.tone === 'am' ? 'bg-amber-100 text-amber-900 border-amber-300' : 'bg-purple-100 text-purple-900 border-purple-300', edge = b.tone === 'am' ? 'border-l-amber-500' : 'border-l-purple-600';
+    h += `<tr><td class="col-l ${band} ${edge} border-b border-l-4 px-3 py-1.5 font-bold text-[12px] uppercase tracking-wide whitespace-nowrap">${b.icon} ${b.label} <span class="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold normal-case tracking-normal ${b.badge}">${b.list.length}</span></td><td colspan="${n}" class="${band} border-b"></td></tr>`;
+    if (!b.list.length) h += `<tr><td class="col-l bg-white px-3 py-3 text-slate-400 italic border-r border-slate-200">Sin personas</td><td colspan="${n}"></td></tr>`;
+    b.list.forEach(i => {
+      const e = view.emps[i], w = warn[e.name];
+      h += `<tr class="group border-b border-slate-100 hover:bg-emerald-50/40">
+        <td class="col-l bg-white group-hover:bg-emerald-50 px-3 py-1 border-r border-slate-200">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-semibold text-slate-800 truncate flex items-center gap-1">${w ? '<i class="ph-fill ph-warning text-rose-600" title="Francos seguidos fuera de lo normal: 5 o más, o 3 o más que no son de su estructura"></i>' : ''}${esc(e.name)}</div>
+              <div class="text-[10.5px] text-slate-500 truncate">${fmtH(e.h)}${getPat(cur.jid, e.name) ? ` · <span class="text-sky-700" title="Estructura guardada: se carga sola en meses nuevos"><i class="ph ph-arrows-clockwise"></i> ${patLabel(getPat(cur.jid, e.name))}</span>` : ''}</div>
+            </div>
+            ${edit ? `<button onclick="openPerson(${i})" title="Editar nombre, horario o quitar" class="p-1 rounded-md text-slate-400 hover:text-emerald-700 hover:bg-emerald-100 shrink-0"><i class="ph ph-pencil-simple"></i></button>` : ''}
+          </div></td>`;
+      const pat = getPat(cur.jid, e.name);
+      view.days.forEach((dd, j) => {
+        const ring = w && w.has(dd.d) ? 'style="box-shadow: inset 0 0 0 2px #f43f5e"' : '';
+        const c = view.cells[i][j];
+        let html = cellHtml(c, dd, e), mv = '';
+        // Cambio de franco: comparar con su estructura guardada
+        if (pat && !dd.closed) {
+          const hab = patIsFranco(pat, dnOf(`${view.mk}-${pad2(dd.d)}`));
+          const isF = c.t === 'st' && (c.s === 'F' || c.s === 'FC');
+          if (hab && c.t === 'work' && !c.ft) { mv = 'mv'; html = html.replace('class="sq', 'class="sq ghostF').replace('title="', 'title="Acá estaba su franco habitual (se movió a otro día) · '); }
+          else if (isF && !hab) html = html.replace('class="sq ', 'class="sq mvF ').replace('title="', 'title="Franco cambiado: no es su día habitual · ');
+        }
+        h += `<td data-p="${i}" data-d="${j}" class="c ${colBg(dd)} ${mv} ${holCls(view.days, j)}" ${ring}>${html}</td>`;
+      });
+      h += `</tr>`;
+    });
+    // Cobertura de este turno: fila oscura para que no se confunda con la planilla
+    h += `<tr><td class="col-l bg-slate-100 px-3 py-1 text-[11px] font-bold text-slate-600 border-y border-r border-slate-200 whitespace-nowrap" title="Cuenta a quien trabaja al menos ${data.settings.minHours} h dentro de ${b.range}"><i class="ph-bold ph-users-three"></i> ${b.covLabel}</td>`;
+    view.days.forEach((dd, j) => {
+      if (dd.closed) { h += `<td class="c bg-slate-100 border-y border-slate-200 text-slate-400 text-[11px] ${holCls(view.days, j)}">—</td>`; return; }
+      const v = b.cov[j];
+      const cls = v === 0 ? 'crit' : v < minCover ? 'bg-amber-400 text-amber-950 font-extrabold' : 'bg-emerald-500 text-white font-bold';
+      h += `<td class="c bg-slate-100 border-y border-slate-200 ${holCls(view.days, j)}"><div class="sq !w-[24px] !h-[20px] !text-[10px] ${cls}" title="${v} persona(s) cubren ${b.label.toLowerCase()} (${b.range}), con ${data.settings.minHours} h o más">${v}</div></td>`;
+    });
+    h += `</tr>`;
+  });
+
+  if (!view.emps.length) h += `<tr><td colspan="${n + 1}" class="p-8 text-center text-slate-500">No hay personas cargadas en este mes. ${edit ? 'Usá el botón "Agregar empleado" arriba.' : 'Tocá "Editar planilla" para agregar.'}</td></tr>`;
+  document.getElementById('grid').innerHTML = h + '</tbody>';
+
+  // Avisos al lado del título
+  const crit = m.critical.length, fr = Object.keys(warn);
+  document.getElementById('grid-alerts').innerHTML =
+    (crit ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700"><i class="ph-fill ph-warning-octagon"></i> ${crit} día(s) con poca gente</span>` : `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700"><i class="ph-fill ph-check-circle"></i> Cobertura OK</span>`)
+    + (fr.length ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200" title="${esc(fr.join(', '))}">Francos seguidos: ${esc(fr.join(', '))}</span>` : '');
+
+  // Leyenda
+  const lg = (sq, txt) => `<span class="inline-flex items-center gap-1"><span class="sq !w-5 !h-5 !text-[9px] ${sq}">${''}</span>${txt}</span>`;
+  document.getElementById('legend').innerHTML = [
+    `<span class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white border border-slate-200"><span class="sq !w-7 !h-7"><span class="dot"></span></span>Trabaja</span>`,
+    `<span class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white border border-slate-200"><span class="sq !w-7 !h-7 bg-emerald-700 text-white"><i class="ph-bold ph-clock text-[14px]"></i></span>Otro horario</span>`,
+    ...['F', 'FC', 'FT', 'V', 'L', 'M', 'FER'].map(k => `<span class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white border border-slate-200"><span class="sq !w-auto !min-w-[28px] px-1.5 !h-7 !text-[11px] ${ST[k].sq}">${k}</span>${ST[k].name.split(' (')[0]}</span>`),
+    `<span class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white border border-slate-200"><span class="sq !w-7 !h-7 border border-dashed border-amber-500 bg-amber-50 text-amber-700 !text-[11px]">?</span>Feriado sin definir</span>`,
+    `<span class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white border border-slate-200" title="Solo para empleados con estructura de francos guardada"><span class="relative sq !w-7 !h-7 ghostF"><span class="dot"></span><span style="position:absolute;top:1px;right:1px;border-left:8px solid transparent;border-top:8px solid #0284c7"></span></span><span class="sq !w-7 !h-7 !text-[11px] ${ST.F.sq} mvF">F</span>Franco movido</span>`,
+    `<span class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white border border-slate-200"><span class="sq !w-7 !h-7 !text-[11px] ${ST.X.sq}">X</span>Cerrado</span>`
+  ].join('');
+}
+
+// ---------- Feriados y cierres del mes ----------
+function renderEvents(view) {
+  const items = [];
+  view.days.forEach(dd => {
+    const k = `${view.mk}-${pad2(dd.d)}`;
+    const cr = closedReason(k), own = !!data.closedDates[k];
+    if (data.holidays[k]) items.push({ k, d: dd, kind: 'hol', txt: data.holidays[k], closed: !!cr, fixed: !!cr && !own });
+    else if (cr) items.push({ k, d: dd, kind: 'close', txt: cr, fixed: !own });
+  });
+  const weekly = data.settings.closedWeekdays.length ? `<p class="text-[11px] text-slate-500 mt-2"><i class="ph ph-info"></i> Además cierra todos los ${data.settings.closedWeekdays.map(d => DOW[d]).join(', ')} (se cambia en Configuración).</p>` : '';
+  document.getElementById('events-list').innerHTML = (items.map(it => `
+    <div class="flex items-center gap-3 p-2 rounded-xl border ${it.kind === 'hol' ? 'bg-amber-50/60 border-amber-200' : 'bg-slate-50 border-slate-200'}">
+      <div class="w-10 text-center shrink-0"><div class="text-[10px] font-semibold text-slate-500">${DOW[it.d.dow]}</div><div class="text-lg font-extrabold leading-none ${it.kind === 'hol' ? 'text-amber-700' : 'text-slate-700'}">${it.d.d}</div></div>
+      <div class="flex-1 min-w-0"><div class="text-sm font-semibold truncate">${esc(it.txt)}</div>
+        <div class="text-[11px] ${it.kind === 'hol' && !it.closed ? 'text-amber-700' : 'text-slate-500'}">${it.kind === 'hol' ? (it.closed ? 'Feriado · el local cierra' : 'Feriado · abre, cada persona decide si trabaja') : 'El local cierra'}</div></div>
+      ${it.fixed && it.kind === 'close' ? `<button onclick="openConfig('cierres')" title="Cierre de todos los años: se cambia en Configuración" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700"><i class="ph ph-gear-six"></i></button>` : `<button onclick="deleteEvent('${it.k}','${it.kind}')" title="Quitar" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"><i class="ph ph-trash"></i></button>`}
+    </div>`).join('') || '<p class="text-sm text-slate-400 italic py-3 text-center">No hay feriados ni cierres este mes.</p>') + weekly;
+}
+
+// ---------- Resumen ----------
+function renderKPIs(view, m, warn) {
+  const cnt = { F: 0, V: 0, L: 0, M: 0 };
+  view.cells.forEach(r => r.forEach(c => { if (c.t === 'st') { const k = c.s === 'FC' ? 'F' : c.s; if (cnt[k] !== undefined) cnt[k]++; } }));
+  const open = m.total.filter((x, j) => !view.days[j].closed);
+  const avg = open.length ? (open.reduce((a, b) => a + b, 0) / open.length).toFixed(1) : '0';
+  // Resumen compacto: una franja de 4 datos chicos
+  const mini = (icon, color, big, label, sub) => `<div class="bg-white rounded-xl px-3 py-2 border border-slate-300 shadow-sm flex items-center gap-2.5" ${sub ? `title="${esc(sub)}"` : ''}>
+    <i class="ph-duotone ${icon} text-xl ${color}"></i><div class="min-w-0"><div class="text-lg font-extrabold text-slate-800 leading-none">${big}</div><div class="text-[11px] text-slate-500 truncate">${label}</div></div></div>`;
+  const critList = m.critical.map(c => c.day).join(', ');
+  document.getElementById('kpis').innerHTML =
+    mini('ph-calendar-check', 'text-emerald-600', m.openDays, `días abiertos${m.closedDays ? ` · ${m.closedDays} cerrado(s)` : ''}`) +
+    mini('ph-users-three', 'text-teal-600', avg, 'personas por día') +
+    mini('ph-warning-octagon', m.critical.length ? 'text-rose-500' : 'text-emerald-600', `<span class="${m.critical.length ? 'text-rose-600' : ''}">${m.critical.length}</span>`, 'días con poca gente', critList ? `Días: ${critList}` : '') +
+    mini('ph-clipboard-text', 'text-sky-600', cnt.F + cnt.V + cnt.L + cnt.M, `ausencias · F ${cnt.F} V ${cnt.V} L ${cnt.L} M ${cnt.M}`);
+  renderChanges(view);
+}
+// ---------- Cambios de franco y de horario del mes ----------
+function monthChanges(view) {
+  const out = [], mon = MONTHS[view.m.month].toLowerCase();
+  const dlist = ds => ds.length === 1 ? `${DOW[view.days.find(x => x.d === ds[0]).dow].toLowerCase()} ${ds[0]}` : ds.slice(0, -1).join(', ') + ' y ' + ds[ds.length - 1];
+  view.emps.forEach((e, i) => {
+    const pat = getPat(cur.jid, e.name);
+    const notTaken = [], extra = [], hours = {}, ft = [];
+    view.days.forEach((dd, j) => {
+      if (dd.closed) return;
+      const c = view.cells[i][j];
+      if (c.t === 'work' && c.own) (hours[c.h] ||= []).push(dd.d);
+      if (c.ft) ft.push(dd.d);
+      if (pat) {
+        const hab = patIsFranco(pat, dnOf(`${view.mk}-${pad2(dd.d)}`)), isF = c.t === 'st' && (c.s === 'F' || c.s === 'FC');
+        if (hab && c.t === 'work' && !c.ft) notTaken.push(dd.d);
+        else if (isF && !hab) extra.push(dd.d);
+      }
+    });
+    // Emparejar: franco que no tomó -> franco nuevo más cercano
+    const ex = extra.slice();
+    notTaken.forEach(d => {
+      if (ex.length) { let k = 0; ex.forEach((x, n) => { if (Math.abs(x - d) < Math.abs(ex[k] - d)) k = n; }); const to = ex.splice(k, 1)[0];
+        out.push({ e, kind: 'franco', icon: 'ph-arrows-left-right', color: 'text-sky-600', text: `Cambió el franco del <b>${dlist([d])}</b> al <b>${dlist([to])}</b>`, day: d }); }
+      else out.push({ e, kind: 'franco', icon: 'ph-calendar-x', color: 'text-sky-600', text: `No toma su franco habitual del <b>${dlist([d])}</b>`, day: d });
+    });
+    ex.forEach(d => out.push({ e, kind: 'franco', icon: 'ph-calendar-plus', color: 'text-sky-600', text: `Franco fuera de su estructura el <b>${dlist([d])}</b>`, day: d }));
+    Object.entries(hours).forEach(([h, ds]) => out.push({ e, kind: 'hora', icon: 'ph-clock', color: 'text-emerald-700', text: `Trabaja <b>${fmtH(h)}</b> el ${dlist(ds)} <span class="text-slate-400">(habitual ${fmtH(e.h)})</span>`, day: ds[0] }));
+    if (ft.length) out.push({ e, kind: 'ft', icon: 'ph-currency-circle-dollar', color: 'text-teal-600', text: `Franco trabajado el ${dlist(ft)}`, day: ft[0] });
+  });
+  return out.sort((a, b) => a.day - b.day);
+}
+function renderChanges(view) {
+  const el = document.getElementById('changes'); if (!el) return;
+  const all = monthChanges(view), noPat = view.emps.filter(e => !getPat(cur.jid, e.name)).length;
+  const card = (title, icon, color, list, empty, foot) => `<div class="bg-white rounded-2xl border border-slate-300 shadow-md overflow-hidden flex flex-col">
+    <div class="px-4 py-2.5 border-b border-slate-200 flex items-center justify-between">
+      <h3 class="font-bold text-sm flex items-center gap-2"><i class="ph-duotone ${icon} ${color} text-lg"></i> ${title}</h3>
+      <span class="text-xs text-slate-500">${list.length}</span></div>
+    <div class="max-h-56 overflow-y-auto divide-y divide-slate-100 flex-1">${list.map(x => `<div class="px-4 py-1.5 text-sm">
+      <div class="flex items-center gap-2"><i class="ph-bold ${x.icon} ${x.color} shrink-0"></i><span class="font-semibold">${esc(x.e.name)}</span></div>
+      <div class="pl-6 text-slate-700 text-[13px]">${x.text}</div></div>`).join('') || `<p class="px-4 py-4 text-sm text-slate-400 text-center">${empty}</p>`}</div>
+    ${foot ? `<p class="px-4 py-1.5 text-[11px] text-slate-400 border-t border-slate-100">${foot}</p>` : ''}</div>`;
+  el.innerHTML =
+    card('Cambios de horario', 'ph-clock', 'text-emerald-700', all.filter(x => x.kind === 'hora'), 'Nadie cambió de horario este mes.') +
+    card('Cambios de franco', 'ph-arrows-left-right', 'text-sky-600', all.filter(x => x.kind !== 'hora'), 'Sin cambios de franco este mes.',
+      noPat ? `Se detectan en empleados con estructura de francos guardada (${view.emps.length - noPat} de ${view.emps.length}).` : '');
+}
+
+function renderBalance(view) {
+  const ann = annualTotals(cur.jid, view.m.year);
+  document.getElementById('bal-year').textContent = view.m.year;
+  const rows = view.emps.map((e, i) => {
+    const c = { t: 0, F: 0, FT: 0, V: 0, LM: 0 };
+    view.cells[i].forEach(x => {
+      if (x.t === 'work') { c.t++; if (x.ft) c.FT++; }
+      else if (x.t === 'st') { if (x.s === 'F' || x.s === 'FC') c.F++; else if (x.s === 'V') c.V++; else if (x.s === 'L' || x.s === 'M') c.LM++; }
+    });
+    const a = ann[e.name] || { V: 0, F: 0 };
+    const z = v => v ? v : '<span class="text-slate-300">0</span>';
+    return `<tr class="border-t border-slate-100 hover:bg-slate-50"><td class="px-4 py-2 font-semibold">${esc(e.name)}</td><td class="px-3 text-slate-500">${fmtH(e.h)}</td>
+      <td class="px-3 text-center font-bold text-emerald-700">${c.t}</td><td class="px-3 text-center">${z(c.F)}</td><td class="px-3 text-center">${z(c.FT)}</td><td class="px-3 text-center">${z(c.V)}</td><td class="px-3 text-center">${z(c.LM)}</td>
+      <td class="px-3 text-center bg-amber-50/60 font-semibold">${a.V}</td><td class="px-3 text-center bg-sky-50/60 font-semibold">${a.F}</td></tr>`;
+  }).join('');
+  document.getElementById('balance').innerHTML = `<thead><tr class="bg-slate-100/80 text-slate-600 uppercase text-[10.5px] font-bold">
+    <th class="py-2.5 px-4 text-left">Colaborador</th><th class="px-3 text-left">Horario</th><th class="px-3">Trabajados</th><th class="px-3">Francos</th><th class="px-3">F. trabajados</th><th class="px-3">Vacaciones</th><th class="px-3">Lic./Médico</th>
+    <th class="px-3 bg-amber-50/60 text-amber-900">Vacaciones ${view.m.year}</th><th class="px-3 bg-sky-50/60 text-sky-900">Francos ${view.m.year}</th></tr></thead><tbody>${rows}</tbody>`;
+}
+
+function syncStickTop() {
+  const bar = document.getElementById('edit-bar');
+  const h = edit && bar && bar.offsetHeight ? bar.offsetHeight : 0;
+  if (document.documentElement && document.documentElement.style) document.documentElement.style.setProperty('--stick-top', h + 'px');
+}
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', () => syncStickTop());
+
+// Feriados seguidos forman un solo bloque: línea a la izquierda del primero y a la derecha del último
+function holCls(days, j) { const d = days[j]; if (!d || !d.hol) return ''; return (days[j - 1] && days[j - 1].hol ? '' : 'holL ') + (days[j + 1] && days[j + 1].hol ? '' : 'holR'); }
+
+// ================= Estructuras de francos =================
+// rot:  { type:'rot', work:6, off:2, anchor:'YYYY-MM-DD' }  -> trabaja N, franco M, se corre solo
+// week: { type:'week', weeks:[[dow,...],...], anchor:'YYYY-MM-DD' (lunes de la semana 1) }  dow: 0=Dom..6=Sáb
+const DAYMS = 864e5;
+const dnOf = iso => { const [y, m, d] = iso.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / DAYMS); };
+const isoOf = n => new Date(n * DAYMS).toISOString().slice(0, 10);
+const dowOfDn = n => ((n + 4) % 7 + 7) % 7;
+const mondayDn = n => n - ((dowOfDn(n) + 6) % 7);
+const mod = (a, b) => ((a % b) + b) % b;
+const DOW_SHORT = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+function patIsFranco(p, n) {
+  if (p.type === 'rot') return mod(n - dnOf(p.anchor), p.work + p.off) < p.off;
+  const wk = mod(Math.floor((mondayDn(n) - dnOf(p.anchor)) / 7), p.weeks.length);
+  return p.weeks[wk].includes(dowOfDn(n));
+}
+function patLabel(p) {
+  if (!p) return '';
+  if (p.type === 'rot') return `${p.work}x${p.off} rotativo`;
+  if (p.weeks.length === 1) return 'Fijo ' + DOW_ORDER.filter(d => p.weeks[0].includes(d)).map(d => DOW_SHORT[d].toLowerCase()).join('-');
+  return `Ciclo ${p.weeks.length} semanas`;
+}
+function getPat(jid, name) { return ((data.patterns || {})[jid] || {})[name] || null; }
+function setPat(jid, name, p) { data.patterns ||= {}; data.patterns[jid] ||= {}; if (p) data.patterns[jid][name] = p; else delete data.patterns[jid][name]; }
+
+function dayClosed(iso) {
+  return !!closedReason(iso) || data.settings.closedWeekdays.includes(dowOfDn(dnOf(iso)));
+}
+function empOn(jid, name, iso) {
+  const b = (data.blocks[jid] || {})[iso.slice(0, 7)];
+  return b ? b.employees.find(e => e.name === name) : null;
+}
+// Carga los francos del patrón entre dos fechas. No toca V, L, M, FER, FT, X ni horarios especiales.
+function applyPattern(jid, name, p, fromIso, toIso, replace) {
+  let n0 = dnOf(fromIso), n1 = dnOf(toIso), count = 0;
+  for (let n = n0; n <= n1; n++) {
+    const iso = isoOf(n), e = empOn(jid, name, iso);
+    if (!e || dayClosed(iso)) continue;
+    const d = +iso.slice(8), v = e.days[d];
+    if (v && v !== 'F') continue;
+    if (v === 'F' && replace) delete e.days[d];
+    if (patIsFranco(p, n) && e.days[d] !== 'F') { e.days[d] = 'F'; count++; }
+    else if (patIsFranco(p, n)) count++;
+  }
+  return count;
+}
+// Mira las últimas 8 semanas de la persona y busca la estructura que mejor la explica.
+function detectPattern(jid, name, beforeIso) {
+  const end = dnOf(beforeIso) - 1, start = end - 55;
+  const obs = [];
+  for (let n = start; n <= end; n++) {
+    const iso = isoOf(n), e = empOn(jid, name, iso);
+    if (!e || dayClosed(iso)) continue;
+    const v = e.days[+iso.slice(8)];
+    if (['V', 'L', 'M', 'FER', 'X'].includes(v)) continue;
+    obs.push([n, v === 'F' || v === 'FC' || v === 'FT']);
+  }
+  if (obs.length < 20 || !obs.some(o => o[1])) return null;
+  const score = p => obs.filter(([n, f]) => patIsFranco(p, n) === f).length / obs.length;
+  const cands = [];
+  const weekly = k => {
+    const anchor = mondayDn(start), votes = Array.from({ length: k }, () => ({}));
+    obs.forEach(([n, f]) => { const w = mod(Math.floor((mondayDn(n) - anchor) / 7), k), d = dowOfDn(n); const v = votes[w][d] ||= [0, 0]; v[f ? 0 : 1]++; });
+    return { type: 'week', anchor: isoOf(anchor), weeks: votes.map(v => Object.keys(v).map(Number).filter(d => v[d][0] > v[d][1]).sort()) };
+  };
+  cands.push(weekly(1));
+  for (const [w, o] of [[6, 2], [5, 2], [4, 3], [7, 2], [5, 3], [6, 3], [6, 1], [4, 2]]) {
+    let best = null;
+    for (let a = 0; a < w + o; a++) { const p = { type: 'rot', work: w, off: o, anchor: isoOf(start + a) }; const s = score(p); if (!best || s > best.s) best = { p, s }; }
+    cands.push(best.p);
+  }
+  cands.push(weekly(2), weekly(3), weekly(4));
+  let best = null;
+  cands.forEach(p => { const s = score(p); if (!best || s > best.s + 0.02) best = { p, s }; });
+  // mover el ancla cerca de la fecha de inicio (mismo ciclo)
+  const p = best.p;
+  if (p.type === 'rot') { const L = p.work + p.off; p.anchor = isoOf(dnOf(beforeIso) - mod(dnOf(beforeIso) - dnOf(p.anchor), L)); }
+  else { const k = p.weeks.length, m0 = mondayDn(dnOf(beforeIso)); const off = mod(Math.floor((m0 - dnOf(p.anchor)) / 7), k); p.weeks = p.weeks.slice(off).concat(p.weeks.slice(0, off)); p.anchor = isoOf(m0); }
+  return { p, score: best.s };
+}
+// Al crear meses nuevos: cargar solas las estructuras guardadas
+function autoFillMonths(keys) {
+  let total = 0;
+  keys.forEach(k => {
+    const m = data.months[k];
+    data.jefes.forEach(j => getBlock(j.id, k).employees.forEach(e => {
+      const p = getPat(j.id, e.name);
+      if (p) total += applyPattern(j.id, e.name, p, `${k}-01`, `${k}-${pad2(m.daysCount)}`, false);
+    }));
+  });
+  return total;
+}
+
+// ---------- Ventana "Cargar francos" ----------
+// pf.kind: null (sin elegir) | 'fijo' | 'rot' | 'ciclo'
+let pf = null;
+const kindOf = p => !p ? null : p.type === 'rot' ? 'rot' : p.weeks.length === 1 ? 'fijo' : 'ciclo';
+function openFrancos(i) {
+  const emps = getBlock(cur.jid, cur.mk).employees;
+  if (!emps.length) { toast('Primero agregá personas a este mes', 'warn'); return; }
+  const m = data.months[cur.mk];
+  pf = { i: i === undefined ? null : i, from: `${cur.mk}-01`, to: `${cur.mk}-${pad2(m.daysCount)}`, replace: true, save: true, p: null, kind: null, msg: '' };
+  if (pf.i !== null) pfLoadFor(pf.i);
+  pfRender();
+}
+function pfLoadFor(i) {
+  pf.i = i;
+  const saved = getPat(cur.jid, getBlock(cur.jid, cur.mk).employees[i].name);
+  pf.p = saved ? JSON.parse(JSON.stringify(saved)) : null;
+  pf.kind = kindOf(pf.p);
+  pf.msg = saved ? `Tiene guardado: ${patLabel(saved)}. Podés cambiarlo.` : '';
+}
+function pfSetKind(k) {
+  pfRead();
+  const mon = isoOf(mondayDn(dnOf(pf.from)));
+  pf.kind = k; pf.msg = '';
+  if (k === 'fijo') pf.p = { type: 'week', weeks: [[]], anchor: mon };
+  else if (k === 'ciclo') pf.p = { type: 'week', weeks: [[], []], anchor: mon };
+  else pf.p = { type: 'rot', work: 6, off: 2, anchor: pf.from };
+  pfRender();
+}
+function pfToggleFixed(d) {
+  const w = pf.p.weeks[0], i = w.indexOf(d);
+  if (i >= 0) w.splice(i, 1); else w.push(d);
+  w.sort(); pfRead(); pfRender();
+}
+function pfDetect() {
+  if (pf.i === null) return;
+  pfRead();
+  const e = getBlock(cur.jid, cur.mk).employees[pf.i];
+  const det = detectPattern(cur.jid, e.name, pf.from);
+  if (!det || det.score < 0.75) { pf.msg = 'No encontré un patrón claro en las 8 semanas anteriores. Elegí el tipo de franco a mano.'; }
+  else { pf.p = det.p; pf.kind = kindOf(det.p); pf.msg = `Según las últimas 8 semanas: ${patLabel(det.p)} (coincide ${Math.round(det.score * 100)}%). Revisalo antes de cargar.`; }
+  pfRender();
+}
+function pfRead() {
+  const g = id => document.getElementById(id);
+  if (g('pf-from') && g('pf-from').value) pf.from = g('pf-from').value;
+  if (g('pf-to') && g('pf-to').value) pf.to = g('pf-to').value;
+  if (g('pf-replace')) pf.replace = g('pf-replace').checked;
+  if (g('pf-save')) pf.save = g('pf-save').checked;
+  if (!pf.p) return;
+  if (pf.kind === 'rot') {
+    if (g('pf-work')) pf.p.work = Math.max(1, +g('pf-work').value || 6);
+    if (g('pf-off')) pf.p.off = Math.max(1, +g('pf-off').value || 2);
+    if (g('pf-anchor') && g('pf-anchor').value) pf.p.anchor = g('pf-anchor').value;
+  } else if (pf.kind === 'ciclo') {
+    const k = Math.min(8, Math.max(2, +(g('pf-nweeks') ? g('pf-nweeks').value : pf.p.weeks.length) || 2));
+    const weeks = [];
+    for (let w = 0; w < k; w++) weeks.push(DOW_ORDER.filter(d => { const c = g(`pf-w${w}-${d}`); return c ? c.checked : (pf.p.weeks[w] || []).includes(d); }));
+    pf.p.weeks = weeks;
+    if (g('pf-anchor') && g('pf-anchor').value) pf.p.anchor = isoOf(mondayDn(dnOf(g('pf-anchor').value)));
+  } else if (pf.kind === 'fijo') {
+    pf.p.anchor = isoOf(mondayDn(dnOf(pf.from)));
+  }
+}
+function pfRange(kind) {
+  pfRead();
+  const keys = Object.keys(data.months).sort();
+  const last = kind === 'month' ? cur.mk : kind === 'year' ? keys.filter(k => k.startsWith(cur.mk.slice(0, 4))).pop() : keys.pop();
+  pf.from = `${cur.mk}-01`; pf.to = `${last}-${pad2(data.months[last].daysCount)}`;
+  pfRender();
+}
+function pfReady() { return pf.p && (pf.p.type === 'rot' || pf.p.weeks.some(w => w.length)); }
+function pfRender() {
+  const emps = getBlock(cur.jid, cur.mk).employees, p = pf.p, k = pf.kind;
+  const inpS = 'border border-slate-300 rounded-lg px-2 py-1.5 text-sm';
+  const kindCard = (key, icon, title, sub) => `<button onclick="pfSetKind('${key}')" class="flex-1 text-left p-3 rounded-xl border-2 ${k === key ? 'border-easy-600 bg-easy-50' : 'border-slate-200 hover:border-slate-300'}">
+    <div class="font-semibold text-sm flex items-center gap-1.5 ${k === key ? 'text-easy-700' : 'text-slate-700'}"><i class="ph ${icon}"></i>${title}</div><div class="text-[11px] text-slate-500 mt-0.5">${sub}</div></button>`;
+  let form = '';
+  if (!k) form = `<p class="text-sm text-slate-400 text-center py-4">Elegí arriba cómo son los francos de esta persona.</p>`;
+  else if (k === 'fijo') form = `<label class="${lbl}">Días de franco (todas las semanas)</label>
+    <div class="flex flex-wrap gap-1.5">${DOW_ORDER.map(d => { const on = p.weeks[0].includes(d); return `<button onclick="pfToggleFixed(${d})" class="w-14 py-2 rounded-lg text-sm font-semibold border-2 ${on ? 'bg-sky-100 border-sky-500 text-sky-800' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'}">${DOW_SHORT[d]}</button>`; }).join('')}</div>`;
+  else if (k === 'rot') form = `<div class="flex flex-wrap items-end gap-3">
+      <div><label class="${lbl}">Trabaja</label><input id="pf-work" type="number" min="1" max="10" value="${p.work}" onchange="pfRead();pfRender()" class="${inpS} w-16" /> <span class="text-sm">días</span></div>
+      <div><label class="${lbl}">Franco</label><input id="pf-off" type="number" min="1" max="5" value="${p.off}" onchange="pfRead();pfRender()" class="${inpS} w-16" /> <span class="text-sm">días</span></div>
+      <div><label class="${lbl}">Primer día de un franco</label><input id="pf-anchor" type="date" value="${p.anchor}" onchange="pfRead();pfRender()" class="${inpS}" /></div></div>
+    <p class="text-[11px] text-slate-500 mt-1.5">El franco se va corriendo solo: por ejemplo lun-mar, después mar-mié, después mié-jue…</p>`;
+  else form = `<div class="flex flex-wrap items-end gap-3 mb-2">
+      <div><label class="${lbl}">Semanas del ciclo</label><input id="pf-nweeks" type="number" min="2" max="8" value="${p.weeks.length}" onchange="pfRead();pfRender()" class="${inpS} w-16" /></div>
+      <div><label class="${lbl}">La semana 1 es la del</label><input id="pf-anchor" type="date" value="${p.anchor}" onchange="pfRead();pfRender()" class="${inpS}" /></div></div>
+    <table class="text-xs"><tr><td></td>${DOW_ORDER.map(d => `<th class="px-1.5 font-semibold text-slate-500">${DOW_SHORT[d]}</th>`).join('')}</tr>
+    ${p.weeks.map((w, n) => `<tr><td class="pr-2 font-semibold text-slate-600 whitespace-nowrap">Semana ${n + 1}</td>${DOW_ORDER.map(d => `<td class="text-center px-1.5 py-0.5"><input type="checkbox" id="pf-w${n}-${d}" ${w.includes(d) ? 'checked' : ''} onchange="pfRead();pfRender()" class="w-4 h-4 accent-sky-600" /></td>`).join('')}</tr>`).join('')}</table>
+    <p class="text-[11px] text-slate-500 mt-1">Tildá los francos de cada semana. Después de la última semana vuelve a empezar.</p>`;
+  let prev = `<p class="text-sm text-slate-400 text-center py-10">La vista previa aparece cuando elegís los días.</p>`;
+  if (pfReady()) {
+    const n0 = mondayDn(dnOf(pf.from));
+    prev = `<div class="grid grid-cols-7 gap-1 text-center text-[10px]">${DOW_ORDER.map(d => `<div class="font-semibold text-slate-400">${DOW_SHORT[d]}</div>`).join('')}`;
+    for (let n = n0; n < n0 + 35; n++) {
+      const f = patIsFranco(p, n), iso = isoOf(n), inR = iso >= pf.from && iso <= pf.to;
+      prev += `<div class="h-7 rounded-md flex flex-col items-center justify-center ${f ? 'bg-sky-100 text-sky-800 font-bold border border-sky-300' : 'bg-slate-50 text-slate-400'} ${inR ? '' : 'opacity-40'}"><span class="leading-none">${+iso.slice(8)}</span>${f ? '<span class="leading-none text-[9px]">F</span>' : ''}</div>`;
+    }
+    prev += '</div>';
+  }
+  openModal('<i class="ph ph-calendar-check"></i> Cargar francos automáticamente', `<div class="p-5 space-y-4">
+    <div class="flex flex-wrap items-center gap-2"><label class="text-sm font-semibold">Empleado:</label>
+      <select onchange="pfRead();pfLoadFor(+this.value);pfRender()" class="${inpS} ${pf.i === null ? 'pickme' : ''}">${pf.i === null ? '<option value="" selected disabled>Elegir empleado…</option>' : ''}${emps.map((e, n) => `<option value="${n}" ${n === pf.i ? 'selected' : ''}>${esc(e.name)} (${fmtHs(e.h)})${getPat(cur.jid, e.name) ? ' · ' + patLabel(getPat(cur.jid, e.name)) : ''}</option>`).join('')}</select>
+      <button onclick="pfDetect()" ${pf.i === null ? 'disabled' : ''} title="Mira las 8 semanas anteriores de esta persona y propone el mismo patrón" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 disabled:opacity-40 flex items-center gap-1"><i class="ph ph-magic-wand"></i> Seguir como venía</button></div>
+    ${pf.i === null ? `<div class="py-10 text-center text-slate-400"><i class="ph ph-user-circle text-4xl"></i><p class="text-sm mt-2">Elegí un empleado para cargar sus francos.</p></div>
+    <div class="flex justify-end"><button onclick="closeModal()" class="${btnS}">Cancelar</button></div>` : `
+    ${pf.msg ? `<p class="text-xs px-3 py-2 rounded-lg bg-sky-50 text-sky-900 border border-sky-100">${esc(pf.msg)}</p>` : ''}
+    <div class="flex flex-col sm:flex-row gap-2">
+      ${kindCard('fijo', 'ph-push-pin', 'Fijo', 'Los mismos días todas las semanas')}
+      ${kindCard('rot', 'ph-arrows-clockwise', 'Rotativo', 'Trabaja X días, franco Y, y se corre')}
+      ${kindCard('ciclo', 'ph-calendar-dots', 'Ciclo de semanas', 'Cada semana distinto y se repite')}</div>
+    <div class="p-3 rounded-xl border border-slate-200">${form}</div>
+    <div class="grid md:grid-cols-2 gap-4">
+      <div class="space-y-3">
+        <div><label class="${lbl}">Cargar desde / hasta</label>
+          <div class="flex items-center gap-2"><input id="pf-from" type="date" value="${pf.from}" onchange="pfRead();pfRender()" class="${inpS}" /><span class="text-sm">a</span><input id="pf-to" type="date" value="${pf.to}" onchange="pfRead();pfRender()" class="${inpS}" /></div>
+          <div class="flex gap-1.5 mt-1.5"><button onclick="pfRange('month')" class="px-2 py-1 rounded-lg text-[11px] bg-slate-100 hover:bg-slate-200">Este mes</button><button onclick="pfRange('year')" class="px-2 py-1 rounded-lg text-[11px] bg-slate-100 hover:bg-slate-200">Hasta fin de año</button><button onclick="pfRange('all')" class="px-2 py-1 rounded-lg text-[11px] bg-slate-100 hover:bg-slate-200">Hasta el último mes</button></div></div>
+        <label class="flex items-start gap-2 text-sm"><input id="pf-replace" type="checkbox" ${pf.replace ? 'checked' : ''} class="mt-0.5 accent-easy-600" /> <span>Borrar los francos que ya había en esas fechas</span></label>
+        <label class="flex items-start gap-2 text-sm"><input id="pf-save" type="checkbox" ${pf.save ? 'checked' : ''} class="mt-0.5 accent-easy-600" /> <span>Guardar como su estructura: se carga sola en los meses nuevos</span></label>
+        <p class="text-[11px] text-slate-500">No se tocan vacaciones, licencias, médico, FT, feriados no trabajados, horarios especiales ni días cerrados.</p>
+      </div>
+      <div><label class="${lbl}">Vista previa${p && pfReady() ? ': ' + esc(patLabel(p)) : ''}</label>${prev}</div>
+    </div>
+    <div class="flex justify-between gap-2 pt-1">
+      ${pf.i !== null && getPat(cur.jid, emps[pf.i].name) ? `<button onclick="pfForget()" class="px-3 py-2 rounded-xl text-sm text-slate-500 hover:bg-slate-100">Quitar estructura guardada</button>` : '<span></span>'}
+      <div class="flex gap-2"><button onclick="closeModal()" class="${btnS}">Cancelar</button><button onclick="pfApply()" ${pfReady() ? '' : 'disabled'} class="${btnP} disabled:opacity-40 disabled:cursor-not-allowed">Cargar francos</button></div></div>`}
+  </div>`, 'max-w-3xl');
+}
+function pfApply() {
+  if (pf.i === null) { toast('Elegí el empleado', 'warn'); return; }
+  pfRead();
+  if (!pfReady()) { toast('Elegí el tipo de franco y marcá los días', 'warn'); return; }
+  if (pf.to < pf.from) { toast('La fecha "hasta" es anterior a "desde"', 'warn'); return; }
+  const p = pf.p, e = getBlock(cur.jid, cur.mk).employees[pf.i];
+  pushUndo();
+  const n = applyPattern(cur.jid, e.name, p, pf.from, pf.to, pf.replace);
+  if (pf.save) setPat(cur.jid, e.name, JSON.parse(JSON.stringify(p)));
+  closeModal(); commit();
+  toast(`${e.name}: ${n} francos cargados${pf.save ? ' y estructura guardada' : ''}. Ctrl+Z para deshacer.`, 'success');
+}
+function pfForget() {
+  const e = getBlock(cur.jid, cur.mk).employees[pf.i];
+  pushUndo(); setPat(cur.jid, e.name, null); saveData(); pfLoadFor(pf.i); pfRender(); toast('Estructura quitada', 'info');
+}
+
+// ================= Panel de jefes =================
+let viewMode = 'planilla'; // 'planilla' | 'panel'
+const STATUS_C = { good: '#0ca30c', warning: '#fab219', critical: '#d03b3b' };
+const ABS_SERIES = [['F', 'Francos', '#2a78d6'], ['V', 'Vacaciones', '#eb6834'], ['LM', 'Licencia / médico', '#1baf7a']];
+
+// Colores suaves para el mapa de cobertura
+const HEAT = { critical: 'background:#fecaca;color:#991b1b', warning: 'background:#fef3c7;color:#92400e', good: 'background:#f0fdf4;color:#15803d' };
+function setView(v) {
+  viewMode = v;
+  if (v === 'panel' && edit) { edit = false; tool = null; }
+  renderAll();
+}
+function panelData() {
+  const s = data.settings;
+  return data.jefes.map(j => {
+    const view = buildView(j.id, cur.mk), m = metrics(view), warn = francoWarnings(j.id, cur.mk);
+    const abs = { F: 0, V: 0, LM: 0 };
+    view.cells.forEach(r => r.forEach(c => { if (c.t !== 'st') return; if (c.s === 'F' || c.s === 'FC') abs.F++; else if (c.s === 'V') abs.V++; else if (c.s === 'L' || c.s === 'M') abs.LM++; }));
+    // por día: peor de los dos controles
+    const days = view.days.map((dd, i) => {
+      if (dd.closed) return { dd, closed: true };
+      const am = m.morning[i], pm = m.afternoon[i], low = Math.min(am, pm);
+      return { dd, am, pm, low, st: low === 0 ? 'critical' : low < s.minCover ? 'warning' : 'good', opt: m.opt[i] };
+    });
+    return { j, view, m, warn, abs, days, n: view.emps.length,
+      zero: days.filter(d => !d.closed && d.low === 0).length,
+      lowD: days.filter(d => !d.closed && d.low > 0 && d.low < s.minCover).length };
+  });
+}
+function renderPanel() {
+  const P = panelData(), s = data.settings, mm = data.months[cur.mk];
+  const withPeople = P.filter(p => p.n);
+  const alerts = [];
+  P.forEach(p => p.n && p.days.forEach(d => {
+    if (d.closed || d.st === 'good') return;
+    [['mañana', d.am, s.shiftAM], ['tarde', d.pm, s.shiftPM]].forEach(([t, v, hr]) => {
+      if (v < s.minCover) alerts.push({ d: d.dd, p, t, v, hr, crit: v === 0, opt: d.opt });
+    });
+  }));
+  alerts.sort((a, b) => (b.crit - a.crit) || (a.d.d - b.d.d));
+  const totZero = alerts.filter(a => a.crit).length, totLow = alerts.filter(a => !a.crit).length;
+  const tile = (label, val, sub, st) => `<div class="bg-white rounded-2xl p-4 border border-slate-300 shadow-md">
+    <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">${label}</p>
+    <div class="flex items-center gap-2 mt-1">${st ? `<i class="ph-fill ${st === 'critical' ? 'ph-warning-octagon' : st === 'warning' ? 'ph-warning' : 'ph-check-circle'} text-xl" style="color:${STATUS_C[st]}"></i>` : ''}<span class="text-3xl font-extrabold text-slate-800">${val}</span></div>
+    <p class="text-xs text-slate-500 mt-0.5">${sub}</p></div>`;
+  let h = `<section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+    ${tile('Jefes', data.jefes.length, `${withPeople.length} con personal cargado`)}
+    ${tile('Personas', withPeople.reduce((a, p) => a + p.n, 0), `en ${MONTHS[mm.month].toLowerCase()} ${mm.year}`)}
+    ${tile('Turnos sin personal', totZero, totZero ? 'mañana o tarde con 0 personas, entre todos los jefes' : 'ningún turno quedó vacío', totZero ? 'critical' : 'good')}
+    ${tile('Turnos con poca gente', totLow, `menos de ${s.minCover} personas, entre todos los jefes`, totLow ? 'warning' : 'good')}
+  </section>`;
+
+  // ---- Mapa de cobertura: jefes x días
+  const nd = mm.daysCount;
+  h += `<section class="bg-white rounded-2xl border border-slate-300 shadow-md overflow-hidden">
+    <div class="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div><h3 class="font-bold text-sm">Cobertura por día y por jefe</h3><p class="text-xs text-slate-500">Cada jefe tiene dos filas: turno mañana (${fmtH(s.shiftAM)}) y turno tarde (${fmtH(s.shiftPM)}). El número es cuántas personas cubren ese turno con ${s.minHours} h o más. Pasá el mouse para ver el detalle; clic para abrir la planilla de ese jefe.</p></div>
+      <div class="flex items-center gap-3 text-xs text-slate-600">
+        <span class="flex items-center gap-1"><span class="w-3.5 h-3.5 rounded" style="background:#fecaca"></span><i class="ph-fill ph-warning-octagon" style="color:${STATUS_C.critical}"></i> Sin personal</span>
+        <span class="flex items-center gap-1"><span class="w-3.5 h-3.5 rounded" style="background:#fef3c7;border:1px solid #fcd34d"></span><i class="ph-fill ph-warning" style="color:#b7800f"></i> Poca gente</span>
+        <span class="flex items-center gap-1"><span class="w-3.5 h-3.5 rounded border border-emerald-200" style="background:#f0fdf4"></span>Cubierto</span>
+        <span class="flex items-center gap-1"><span class="w-3.5 h-3.5 rounded bg-slate-200"></span>Cerrado</span></div>
+    </div>
+    <div class="overflow-x-auto p-3"><table class="w-full border-separate" style="border-spacing:3px;table-layout:fixed;min-width:1000px"><colgroup><col style="width:120px"><col style="width:72px"></colgroup><thead><tr><th></th><th></th>`;
+  const dd0 = P[0].view.days;
+  dd0.forEach(d => { h += `<th class="py-1.5 rounded-md ${d.hol ? 'bg-orange-500 text-white' : d.weekend ? 'bg-slate-200 text-easy-600' : 'bg-slate-100 text-slate-700'}"><div class="text-[10px] font-semibold ${d.hol ? 'text-orange-100' : d.weekend ? 'text-easy-600' : 'text-slate-500'}">${DOW1[d.dow]}</div><div class="text-sm font-extrabold leading-tight">${d.d}</div>${d.hol ? '<i class="ph-fill ph-star text-[9px]"></i>' : ''}</th>`; });
+  h += `</tr></thead><tbody>`;
+  P.forEach((p, pi) => {
+    if (pi) h += `<tr><td colspan="${nd + 2}" style="height:6px"><div class="border-t border-slate-300"></div></td></tr>`;
+    if (!p.n) { h += `<tr><td class="text-xs font-bold text-slate-800 pr-2 whitespace-nowrap">${esc(p.j.name)}</td><td></td><td colspan="${nd}" class="text-xs text-slate-400 italic px-2">Sin personas cargadas</td></tr>`; return; }
+    [['am', 'Mañana', 'ph-sun text-amber-500', 'bg-amber-50'], ['pm', 'Tarde', 'ph-moon-stars text-purple-600', 'bg-purple-50']].forEach(([t, lab, ic, bgL], ti) => {
+      h += `<tr>${ti === 0 ? `<td rowspan="2" class="text-xs font-bold text-slate-800 pr-2 whitespace-nowrap align-middle border-l-4 border-easy-600 pl-2">${esc(p.j.name)}<div class="text-[10px] font-normal text-slate-400">${p.n} pers.</div></td>` : ''}
+        <td class="text-[10px] font-semibold text-slate-600 px-1.5 whitespace-nowrap rounded ${bgL}"><i class="ph-fill ${ic}"></i> ${lab}</td>`;
+      p.days.forEach(d => {
+        if (d.closed) { h += `<td class="h-7 rounded bg-slate-200 text-center text-[10px] text-slate-500" title="${esc(p.j.name)} · ${d.dd.d}: cerrado">X</td>`; return; }
+        const v = t === 'am' ? d.am : d.pm, st = v === 0 ? 'critical' : v < data.settings.minCover ? 'warning' : 'good';
+        const bg = HEAT[st];
+        const tip = `${p.j.name} · turno ${lab.toLowerCase()} · ${DOW[d.dd.dow]} ${d.dd.d}${d.dd.hol ? ' (feriado)' : ''}\n${v} persona(s) cubren el turno${d.opt ? `\nFeriado sin definir: ${d.opt}` : ''}`;
+        h += `<td onclick="openJefeDay('${p.j.id}')" class="h-7 rounded text-center text-[11px] font-bold cursor-pointer hover:outline hover:outline-2 hover:outline-slate-800" style="${bg}" title="${esc(tip)}">${v}</td>`;
+      });
+      h += `</tr>`;
+    });
+  });
+  h += `</tbody></table></div></section>`;
+
+  // ---- Alertas + ausencias
+  h += `<section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+    <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-300 shadow-md overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between"><h3 class="font-bold text-sm flex items-center gap-2"><i class="ph-fill ph-bell-ringing text-easy-600"></i> Alertas de personal</h3>
+        <span class="text-xs text-slate-500">${alerts.filter(a => a.crit).length} sin personal · ${alerts.filter(a => !a.crit).length} con poca gente</span></div>
+      <div class="max-h-[360px] overflow-y-auto divide-y divide-slate-100">${alerts.map(a => `
+        <button onclick="openJefeDay('${a.p.j.id}')" class="w-full text-left px-4 py-2 flex items-center gap-3 hover:bg-slate-50">
+          <i class="ph-fill ${a.crit ? 'ph-warning-octagon' : 'ph-warning'} text-lg" style="color:${a.crit ? STATUS_C.critical : '#b7800f'}"></i>
+          <div class="w-12 text-center"><div class="text-[10px] text-slate-500">${DOW[a.d.dow]}</div><div class="font-extrabold leading-none">${a.d.d}</div></div>
+          <div class="flex-1 min-w-0"><div class="text-sm font-semibold truncate">${esc(a.p.j.name)} · turno ${a.t}</div>
+            <div class="text-xs ${a.crit ? 'text-rose-700 font-semibold' : 'text-slate-600'}">${a.crit ? 'SIN PERSONAL' : `Solo ${a.v} persona${a.v === 1 ? '' : 's'}`} (${fmtH(a.hr)})${a.d.hol ? ` · feriado${a.opt ? ` (${a.opt} sin definir)` : ''}` : ''}</div></div>
+          <i class="ph ph-caret-right text-slate-400"></i></button>`).join('') || `<p class="p-6 text-center text-sm text-slate-500"><i class="ph-fill ph-check-circle text-lg" style="color:${STATUS_C.good}"></i> Todos los turnos tienen al menos ${s.minCover} personas.</p>`}</div>
+    </div>
+    <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-300 shadow-md overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm">Ausencias del mes por jefe</h3>
+        <div class="flex gap-3 text-xs text-slate-600">${ABS_SERIES.map(([, l, c]) => `<span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm" style="background:${c}"></span>${l}</span>`).join('')}</div></div>
+      <div class="p-4 space-y-3">${absBars(P)}</div>
+    </div></section>`;
+
+  h += holidayPanel(P);
+
+  // ---- Tabla resumen (vista de tabla de los gráficos)
+  h += `<section class="bg-white rounded-2xl border border-slate-300 shadow-md overflow-hidden">
+    <div class="px-4 py-3 border-b border-slate-200"><h3 class="font-bold text-sm">Datos por jefe</h3></div>
+    <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="bg-slate-100/80 text-slate-600 uppercase text-[10.5px] font-bold">
+      <th class="py-2.5 px-4 text-left">Jefe</th><th class="px-3">Personas</th><th class="px-3">Mañana / tarde</th><th class="px-3">Prom. por día</th><th class="px-3">Días sin personal</th><th class="px-3">Días con poca gente</th>
+      <th class="px-3">Francos</th><th class="px-3">Vacaciones</th><th class="px-3">Lic./Médico</th><th class="px-3 text-left">Francos seguidos</th></tr></thead><tbody>
+      ${P.map(p => {
+        const open = p.m.total.filter((x, i) => !p.view.days[i].closed);
+        const avg = open.length ? (open.reduce((a, b) => a + b, 0) / open.length).toFixed(1) : '–';
+        const am = p.view.emps.filter(e => hStart(e.h) < 840).length;
+        return `<tr class="border-t border-slate-100 hover:bg-slate-50 cursor-pointer" onclick="openJefeDay('${p.j.id}')"><td class="px-4 py-2 font-semibold">${esc(p.j.name)}</td>
+          <td class="px-3 text-center">${p.n}</td><td class="px-3 text-center">${p.n ? `${am} / ${p.n - am}` : '–'}</td><td class="px-3 text-center">${p.n ? avg : '–'}</td>
+          <td class="px-3 text-center">${p.n ? (p.zero ? `<span class="font-bold" style="color:${STATUS_C.critical}"><i class="ph-fill ph-warning-octagon"></i> ${p.zero}</span>` : '0') : '–'}</td>
+          <td class="px-3 text-center">${p.n ? (p.lowD ? `<span class="font-bold text-amber-700"><i class="ph-fill ph-warning"></i> ${p.lowD}</span>` : '0') : '–'}</td>
+          <td class="px-3 text-center">${p.abs.F}</td><td class="px-3 text-center">${p.abs.V}</td><td class="px-3 text-center">${p.abs.LM}</td>
+          <td class="px-3">${Object.keys(p.warn).length ? esc(Object.keys(p.warn).join(', ')) : '<span class="text-slate-400">—</span>'}</td></tr>`;
+      }).join('')}</tbody></table></div></section>`;
+  document.getElementById('view-panel').innerHTML = h;
+}
+function absBars(P) {
+  const max = Math.max(1, ...P.map(p => p.abs.F + p.abs.V + p.abs.LM));
+  return P.map(p => {
+    const tot = p.abs.F + p.abs.V + p.abs.LM;
+    const segs = ABS_SERIES.filter(([k]) => p.abs[k]).map(([k, l, c]) => {
+      const w = p.abs[k] / max * 100;
+      return `<div class="h-full flex items-center justify-center text-[11px] font-bold text-white first:rounded-l last:rounded-r" style="width:${w}%;background:${c};margin-right:2px" title="${esc(p.j.name)} · ${l}: ${p.abs[k]} día(s)">${w > 6 ? p.abs[k] : ''}</div>`;
+    }).join('');
+    return `<div class="flex items-center gap-3"><div class="w-[130px] shrink-0 text-xs font-semibold text-slate-700 truncate">${esc(p.j.name)}</div>
+      <div class="flex-1 h-6 flex items-stretch">${segs || '<span class="text-xs text-slate-400 italic self-center">Sin ausencias</span>'}</div>
+      <div class="w-10 text-right text-xs font-bold text-slate-700">${tot}</div></div>`;
+  }).join('');
+}
+function openJefeDay(jid) { cur.jid = jid; setView('planilla'); window.scrollTo && window.scrollTo(0, 0); }
+
+// ---- Feriados: quién viene, por turno, con nombres
+function holidayPeople(P, j) {
+  const g = () => ({ vienen: [], fer: [], und: [], aus: [] });
+  const r = { am: g(), pm: g() };
+  P.filter(p => p.n).forEach(p => p.view.emps.forEach((e, i) => {
+    const c = p.view.cells[i][j], t = isMorningPerson(e.h) ? 'am' : 'pm', who = { name: e.name, jefe: p.j.name };
+    if (c.t === 'work') r[t].vienen.push({ ...who, info: c.ft ? 'FT' : fmtHs(c.h) });
+    else if (c.t === 'opt') r[t].und.push(who);
+    else if (c.t === 'st' && c.s === 'FER') r[t].fer.push(who);
+    else if (c.t === 'st') r[t].aus.push({ ...who, info: ST[c.s] ? ST[c.s].name.split(' (')[0] : c.s });
+  }));
+  return r;
+}
+// compatibilidad con el resumen numérico
+function holidayCounts(p, j) {
+  const r = holidayPeople([p], j), n = x => ({ vienen: x.vienen.length, fer: x.fer.length, und: x.und.length, aus: x.aus.length });
+  return { am: n(r.am), pm: n(r.pm) };
+}
+let holMode = 'jefe'; // 'jefe' = separado por jefe | 'todos' = todos juntos
+function setHolMode(m) { holMode = m; renderPanel(); const e = document.getElementById('hol-sec'); if (e && e.scrollIntoView) e.scrollIntoView({ block: 'start' }); }
+const HOL_GROUPS = [
+  ['vienen', 'Vienen', 'ph-check-circle text-emerald-600', 'bg-emerald-50 border-emerald-200 text-emerald-900', true],
+  ['fer', 'No trabajan', 'ph-x-circle text-red-600', 'bg-red-50 border-red-200 text-red-900', false],
+  ['und', 'Sin definir', 'ph-question text-amber-600', 'bg-white border-dashed border-amber-500 text-amber-900', false],
+  ['aus', 'Otra ausencia', 'ph-minus-circle text-slate-400', 'bg-slate-50 border-slate-200 text-slate-700', true]
+];
+const holTot = r => r.vienen.length + r.fer.length + r.und.length + r.aus.length;
+function holSub(r, jefe) { const o = {}; ['vienen', 'fer', 'und', 'aus'].forEach(k => o[k] = r[k].filter(x => x.jefe === jefe)); return o; }
+function holidayPanel(P) {
+  const days = P[0].view.days.map((dd, j) => ({ dd, j })).filter(x => x.dd.hol && !x.dd.closed);
+  const jefesP = P.filter(p => p.n), multi = jefesP.length > 1, byJefe = multi && holMode === 'jefe', mm = data.months[cur.mk];
+  let h = `<section id="hol-sec" class="bg-white rounded-2xl border border-slate-300 shadow-md overflow-hidden">
+    <div class="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div><h3 class="font-bold text-sm flex items-center gap-2"><i class="ph-fill ph-star text-orange-500"></i> Feriados del mes: quién viene</h3>
+        <p class="text-xs text-slate-500">Quién trabaja cada feriado, quién no y quién falta definir${byJefe ? ', jefe por jefe' : ''}.</p></div>
+      <div class="flex items-center gap-2">${multi ? `<div class="flex items-center bg-slate-100 p-1 rounded-lg text-xs">
+        <button onclick="setHolMode('jefe')" class="px-2.5 py-1 rounded-md ${holMode === 'jefe' ? 'bg-white shadow font-semibold text-easy-700' : 'text-slate-600'}">Por jefe</button>
+        <button onclick="setHolMode('todos')" class="px-2.5 py-1 rounded-md ${holMode === 'todos' ? 'bg-white shadow font-semibold text-easy-700' : 'text-slate-600'}">Todos juntos</button></div>` : ''}
+      ${days.length ? `<button onclick="printHolidays()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-easy-600 text-white hover:bg-easy-700 flex items-center gap-1.5"><i class="ph ph-file-pdf text-sm"></i> Exportar PDF</button>` : ''}</div>
+    </div>`;
+  if (!days.length) return h + `<p class="p-6 text-center text-sm text-slate-500">Este mes no hay feriados con el local abierto.</p></section>`;
+  const chip = (x, cls, info) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs border ${cls}"><b class="font-semibold">${esc(x.name)}</b>${(info && x.info) || (multi && !byJefe) ? `<span class="text-[10px] opacity-70">${[info ? esc(x.info || '') : '', multi && !byJefe ? esc(x.jefe) : ''].filter(Boolean).join(' · ')}</span>` : ''}</span>`;
+  // Lista de un turno: se muestran solo los grupos con gente (Vienen siempre)
+  const groups = r => HOL_GROUPS.filter(([k]) => k === 'vienen' || r[k].length).map(([k, label, icon, cls, info]) => `<div class="flex gap-2 py-1">
+      <div class="w-[136px] shrink-0 whitespace-nowrap text-xs font-semibold text-slate-600 flex items-center gap-1.5"><i class="ph-fill ${icon} text-sm"></i>${label} <span class="inline-flex min-w-[18px] justify-center px-1 rounded bg-slate-100 text-slate-700 text-[11px]">${r[k].length}</span></div>
+      <div class="flex-1 flex flex-wrap gap-1">${r[k].length ? r[k].map(x => chip(x, cls, info)).join('') : '<span class="text-xs text-slate-400 italic">nadie</span>'}</div></div>`).join('');
+  const pair = (am, pm) => `<div class="grid grid-cols-2 divide-x divide-slate-200">
+      <div class="px-4 py-2 ${holTot(am) ? '' : 'opacity-60'}">${holTot(am) ? groups(am) : '<p class="text-xs text-slate-400 italic py-1">Sin empleados en este turno</p>'}</div>
+      <div class="px-4 py-2 ${holTot(pm) ? '' : 'opacity-60'}">${holTot(pm) ? groups(pm) : '<p class="text-xs text-slate-400 italic py-1">Sin empleados en este turno</p>'}</div></div>`;
+  h += `<div class="p-4 space-y-6">`;
+  days.forEach(({ dd, j }) => {
+    const r = holidayPeople(P, j), pend = r.am.und.length + r.pm.und.length;
+    h += `<div class="rounded-2xl border-2 border-orange-300 overflow-hidden">
+      <div class="px-4 py-2.5 bg-orange-50 border-b-2 border-orange-300 flex flex-wrap items-center gap-3">
+        <div class="w-12 text-center rounded-lg bg-orange-500 text-white py-1"><div class="text-[10px] font-semibold">${DOW[dd.dow]}</div><div class="text-xl font-extrabold leading-none">${dd.d}</div></div>
+        <div><div class="font-bold text-sm">${esc(dd.hol)}</div><div class="text-xs text-slate-600">${DOW[dd.dow]} ${dd.d} de ${MONTHS[mm.month].toLowerCase()}</div></div>
+        <div class="flex flex-wrap gap-1.5 ml-2">
+          <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Vienen ${r.am.vienen.length + r.pm.vienen.length}</span>
+          <span class="text-xs px-2 py-0.5 rounded-full bg-red-100 text-red-800">No trabajan ${r.am.fer.length + r.pm.fer.length}</span>
+          <span class="text-xs px-2 py-0.5 rounded-full bg-slate-200 text-slate-700" title="Franco, vacaciones, licencia o médico ese día">Otra ausencia ${r.am.aus.length + r.pm.aus.length}</span>
+          ${pend ? `<span class="text-xs px-2 py-0.5 rounded-full bg-white text-amber-800 border border-dashed border-amber-500"><i class="ph-fill ph-warning"></i> ${pend} sin definir</span>` : '<span class="text-xs text-emerald-700"><i class="ph-fill ph-check-circle"></i> Todos definidos</span>'}</div>
+        <button onclick="printHolidays(${dd.d})" class="ml-auto px-2.5 py-1 rounded-lg text-xs font-medium bg-white border border-slate-300 hover:bg-slate-50 flex items-center gap-1"><i class="ph ph-file-pdf"></i> PDF de este feriado</button>
+      </div>
+      <div class="grid grid-cols-2 divide-x divide-slate-200 text-xs font-bold uppercase tracking-wide">
+        <div class="px-4 py-2 bg-amber-100 text-amber-900 flex justify-between"><span><i class="ph-fill ph-sun text-amber-500"></i> Turno mañana</span><span class="normal-case">Vienen ${r.am.vienen.length} de ${holTot(r.am)}</span></div>
+        <div class="px-4 py-2 bg-purple-100 text-purple-900 flex justify-between"><span><i class="ph-fill ph-moon-stars text-purple-600"></i> Turno tarde</span><span class="normal-case">Vienen ${r.pm.vienen.length} de ${holTot(r.pm)}</span></div></div>
+      ${byJefe ? jefesP.map(p => { const am = holSub(r.am, p.j.name), pm = holSub(r.pm, p.j.name);
+          return `<div class="border-t-2 border-slate-300">
+            <div class="px-4 py-2 bg-slate-100 border-l-4 border-easy-600 flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span class="text-sm font-extrabold text-slate-800 flex items-center gap-1.5"><i class="ph-fill ph-user-circle text-easy-600 text-base"></i>${esc(p.j.name)}</span>
+              <span class="text-xs text-slate-600">Mañana: vienen <b>${am.vienen.length}</b> de ${holTot(am)}</span>
+              <span class="text-xs text-slate-600">Tarde: vienen <b>${pm.vienen.length}</b> de ${holTot(pm)}</span>
+              <span class="text-xs text-slate-500">No vienen: <b class="text-red-700">${am.fer.length + pm.fer.length}</b> no trabajan · <b>${am.aus.length + pm.aus.length}</b> otra ausencia</span>
+              ${am.und.length + pm.und.length ? `<span class="text-xs text-amber-700"><i class="ph-fill ph-warning"></i> ${am.und.length + pm.und.length} sin definir</span>` : ''}</div>
+            ${pair(am, pm)}</div>`; }).join('')
+        : `<div class="border-t border-slate-200">${pair(r.am, r.pm)}</div>`}
+    </div>`;
+  });
+  return h + `</div><p class="px-4 pb-3 text-[11px] text-slate-500">"Otra ausencia": franco, vacaciones, licencia o médico ese día. Cada empleado figura en el turno de su horario habitual.</p></section>`;
+}
+// ---- PDF: informe propio en A4 vertical (en la ventana de impresión elegir "Guardar como PDF")
+function holidayReportHtml(day) {
+  const P = panelData(), mm = data.months[cur.mk], jefesP = P.filter(p => p.n);
+  const days = P[0].view.days.map((dd, j) => ({ dd, j })).filter(x => x.dd.hol && !x.dd.closed && (day === undefined || x.dd.d === day));
+  const names = (list, info) => list.length ? list.map(x => `${esc(x.name)}${info && x.info ? ` <span class="pr-sub">(${esc(x.info)})</span>` : ''}`).join(', ') : '<span class="pr-none">—</span>';
+  let h = `<div class="pr-head"><div><div class="pr-title">Planilla de personal · Feriados</div><div class="pr-sub2">${MONTHS[mm.month]} ${mm.year}</div></div><div class="pr-date">Generado: ${new Date().toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}</div></div>`;
+  days.forEach(({ dd, j }) => {
+    const r = holidayPeople(P, j);
+    h += `<div class="pr-day"><div class="pr-dayhead"><b>${DOW[dd.dow]} ${dd.d} de ${MONTHS[mm.month].toLowerCase()}</b> — ${esc(dd.hol)}
+      <span class="pr-sum">Vienen ${r.am.vienen.length + r.pm.vienen.length} · No trabajan ${r.am.fer.length + r.pm.fer.length} · Otra ausencia ${r.am.aus.length + r.pm.aus.length} · Sin definir ${r.am.und.length + r.pm.und.length}</span></div>
+      <table class="pr-t"><thead><tr><th style="width:15%">Jefe</th><th style="width:11%">Turno</th><th>Vienen</th><th style="width:17%">No trabajan</th><th style="width:15%">Sin definir</th><th style="width:16%">Otra ausencia</th></tr></thead>`;
+    jefesP.forEach(p => {
+      const am = holSub(r.am, p.j.name), pm = holSub(r.pm, p.j.name);
+      h += `<tbody class="pr-jefe">` + [['Mañana', am], ['Tarde', pm]].map(([t, x], k) => `<tr>${k === 0 ? `<td rowspan="2" class="pr-j">${esc(p.j.name)}</td>` : ''}<td class="pr-turno">${t}<div class="pr-sub">${x.vienen.length} de ${holTot(x)}</div></td>
+        <td>${names(x.vienen, true)}</td><td>${names(x.fer)}</td><td>${names(x.und)}</td><td>${names(x.aus, true)}</td></tr>`).join('') + `</tbody>`;
+    });
+    h += `</table></div>`;
+  });
+  return h + `<div class="pr-foot">"Otra ausencia": franco, vacaciones, licencia o médico. Cada empleado figura en el turno de su horario habitual.</div>`;
+}
+function printHolidays(day) {
+  let pa = document.getElementById('print-area');
+  if (!pa) { pa = document.createElement('div'); pa.id = 'print-area'; document.body.appendChild(pa); }
+  pa.innerHTML = holidayReportHtml(day);
+  document.body.classList.add('print-report');
+  const done = () => { document.body.classList.remove('print-report'); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  setTimeout(() => { window.print(); setTimeout(done, 800); }, 60);
+}
+
+// ================= Acciones v5 =================
+const inp = 'w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-easy-500/30 focus:border-easy-500';
+const btnP = 'px-4 py-2 rounded-xl text-sm font-semibold bg-easy-600 hover:bg-easy-700 text-white';
+const btnS = 'px-4 py-2 rounded-xl text-sm font-medium bg-slate-100 hover:bg-slate-200 text-slate-700';
+const lbl = 'block text-xs font-semibold text-slate-600 mb-1';
+const timeVal = h => h ? h.split('-') : ['', ''];
+
+// ---------- Pincel ----------
+function pickTool(v) { tool = (tool === v ? null : v); renderEditBar(); }
+function useNewHour() {
+  const a = document.getElementById('hb-from').value, b = document.getElementById('hb-to').value;
+  const h = normH(`${a}-${b}`);
+  if (!h) { toast('Poné hora de entrada y de salida (la salida después de la entrada)', 'warn'); return; }
+  if (!data.customH.includes(h)) data.customH.push(h);
+  saveData();
+  tool = h; renderEditBar();
+}
+function closureKey(d) { return `${cur.mk}-${pad2(d)}`; }
+function paintClosure(d) {
+  const key = closureKey(d);
+  if (drag.closeVal === undefined) drag.closeVal = !data.closedDates[key];
+  const had = !!data.closedDates[key];
+  if (drag.closeVal) data.closedDates[key] = data.closedDates[key] || true; else delete data.closedDates[key];
+  if (had !== drag.closeVal) drag.changed = true;
+}
+function applyPaint(i, j) {
+  const day = buildView(cur.jid, cur.mk).days[j];
+  if (!day) return;
+  if (tool === 'X') {
+    if (data.settings.closedWeekdays.includes(day.dow)) return;
+    paintClosure(day.d); return;
+  }
+  if (day.closed) return; // día cerrado: no se carga nada encima
+  if (tool === 'FER' && !day.hol) { if (!drag.warned) { drag.warned = true; toast('FER solo se puede poner en un día feriado. Para un feriado nuevo usá "+ Feriado".', 'warn'); } return; }
+  const emp = getBlock(cur.jid, cur.mk).employees[i];
+  if (!emp) return;
+  const before = emp.days[day.d] || '';
+  if (tool === '') { if (day.hol) emp.days[day.d] = 'T'; else delete emp.days[day.d]; } // en feriado queda confirmado que viene
+  else emp.days[day.d] = tool;
+  if ((emp.days[day.d] || '') !== before) drag.changed = true;
+}
+function bindGrid() {
+  const t = document.getElementById('grid');
+  t.addEventListener('mousedown', ev => {
+    if (!edit || ev.button !== 0) return;
+    const th = ev.target.closest('th[data-cd]');
+    if (th) {
+      return; // los cierres se cargan desde Configuración → Días de cierre
+      ev.preventDefault(); pushUndo(); drag = { changed: false };
+      const dd = buildView(cur.jid, cur.mk).days[+th.dataset.cd];
+      if (data.settings.closedWeekdays.includes(dd.dow)) { toast('Ese día cierra todas las semanas. Se cambia en Configuración.', 'warn'); }
+      else paintClosure(dd.d);
+      return;
+    }
+    const td = ev.target.closest('td[data-p]');
+    if (!td) return;
+    if (tool === null) { toast('Primero elegí arriba qué cargar (Franco, Vacaciones, etc.)', 'warn'); return; }
+    ev.preventDefault();
+    pushUndo();
+    drag = { changed: false };
+    applyPaint(+td.dataset.p, +td.dataset.d);
+    redraw();
+  });
+  t.addEventListener('mouseover', ev => {
+    if (!drag) return;
+    const td = ev.target.closest('td[data-p]') || ev.target.closest('th[data-cd]');
+    if (!td) return;
+    if (td.dataset.cd !== undefined) { if (tool === 'X') { const dd = buildView(cur.jid, cur.mk).days[+td.dataset.cd]; if (!data.settings.closedWeekdays.includes(dd.dow)) paintClosure(dd.d); } }
+    else applyPaint(+td.dataset.p, +td.dataset.d);
+    redraw();
+  });
+  document.addEventListener('mouseup', () => {
+    if (!drag) return;
+    const changed = drag.changed; drag = null;
+    if (!changed) undoStack.pop(); else saveData();
+    renderAll();
+  });
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape') { closeModal(); hideDataMenu(); }
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !document.activeElement.matches('input, select, textarea')) { ev.preventDefault(); undo(); }
+  });
+  document.addEventListener('click', ev => { if (!ev.target.closest('#data-menu')) hideDataMenu(); });
+}
+function redraw() {
+  const view = buildView(cur.jid, cur.mk);
+  renderGrid(view, metrics(view), francoWarnings(cur.jid, cur.mk));
+}
+
+// ---------- Deshacer ----------
+function pushUndo() { undoStack.push(JSON.stringify(data)); if (undoStack.length > 100) undoStack.shift(); }
+function undo() {
+  if (!undoStack.length) { toast('No hay nada para deshacer', 'info'); return; }
+  data = JSON.parse(undoStack.pop()); saveData(); renderAll(); toast('Cambio deshecho', 'info');
+}
+function commit() { saveData(); renderAll(); }
+
+// ---------- Navegación ----------
+function toggleEdit() { return toggleEditLocked(); }
+function toggleEditRaw() {
+  viewMode = 'planilla';
+  edit = !edit;
+  if (!edit) tool = null;
+  renderAll();
+  if (edit) toast('Elegí qué cargar en la barra amarilla de arriba', 'info');
+  setTimeout(syncStickTop, 0);
+}
+function selectJefe(id) {
+  if (edit && !UNLOCKED.has(id)) { edit = false; tool = null; toast('Para editar este jefe tocá "Editar planilla" e ingresá su clave', 'info'); }
+  cur.jid = id; viewMode = 'planilla'; renderAll();
+}
+function selectYear(y) {
+  const ks = Object.keys(data.months).filter(k => data.months[k].year === y).sort();
+  const same = ks.find(k => data.months[k].month === data.months[cur.mk].month);
+  jumpMonth(same || ks[0]);
+}
+function jumpMonth(k) { cur.mk = k; data.jefes.forEach(j => getBlock(j.id, k)); renderAll(); }
+function addNextMonth() {
+  const last = Object.keys(data.months).sort().pop();
+  let [y, m] = last.split('-').map(Number);
+  m++; if (m === 13) { m = 1; y++; }
+  const k = mkOf(y, m);
+  pushUndo(); ensureMonth(k);
+  data.jefes.forEach(j => { data.blocks[j.id][k] = { employees: getBlock(j.id, last).employees.map(e => ({ name: e.name, h: e.h, days: {} })) }; });
+  const nf = autoFillMonths([k]);
+  cur.mk = k; commit();
+  toast(`Se creó ${MONTHS[m]} ${y} con el mismo personal${nf ? ` y ${nf} francos de las estructuras guardadas` : ''}`, 'success');
+}
+function addYear() {
+  const last = Object.keys(data.months).sort().pop();
+  const y = data.months[last].year + 1;
+  pushUndo();
+  for (let m = 1; m <= 12; m++) {
+    const k = mkOf(y, m);
+    if (data.months[k]) continue;
+    ensureMonth(k);
+    data.jefes.forEach(j => { data.blocks[j.id][k] = { employees: getBlock(j.id, last).employees.map(e => ({ name: e.name, h: e.h, days: {} })) }; });
+  }
+  const nf = autoFillMonths(Array.from({ length: 12 }, (_, i) => mkOf(y, i + 1)));
+  cur.mk = mkOf(y, 1); commit();
+  toast(`Se agregó ${y} con el mismo personal${nf ? ` y ${nf} francos de las estructuras guardadas` : ''}. Cargá sus feriados desde "+ Feriado".`, 'success');
+}
+function toggleDataMenu(ev) { ev.stopPropagation(); document.getElementById('data-menu').classList.toggle('hidden'); }
+function hideDataMenu() { const d = document.getElementById('data-menu'); if (d) d.classList.add('hidden'); }
+
+// ---------- Personas ----------
+function hourInputs(prefix, h) {
+  const [a, b] = timeVal(h);
+  return `<div class="flex items-center gap-2"><input id="${prefix}-from" type="time" value="${a}" class="${inp}" /><span class="text-slate-500 text-sm">a</span><input id="${prefix}-to" type="time" value="${b}" class="${inp}" /></div>
+    <div class="flex flex-wrap gap-1 mt-2">${usedHours().map(x => `<button type="button" onclick="setHourInputs('${prefix}','${x}')" class="px-2 py-1 rounded-lg text-[11px] bg-slate-100 hover:bg-emerald-100">${fmtHs(x)}</button>`).join('')}</div>`;
+}
+function setHourInputs(prefix, h) { const [a, b] = h.split('-'); document.getElementById(prefix + '-from').value = a; document.getElementById(prefix + '-to').value = b; }
+function readHour(prefix) {
+  const h = normH(`${document.getElementById(prefix + '-from').value}-${document.getElementById(prefix + '-to').value}`);
+  if (!h) toast('Revisá el horario: entrada y salida, la salida después de la entrada', 'warn');
+  return h;
+}
+function openPerson(i) {
+  const e = getBlock(cur.jid, cur.mk).employees[i];
+  openModal('<i class="ph ph-user"></i> ' + esc(e.name), `<div class="p-5 space-y-4">
+    <div><label class="${lbl}">Nombre</label><input id="pe-name" value="${esc(e.name)}" class="${inp}" /></div>
+    <div><label class="${lbl}">Horario habitual</label>${hourInputs('pe', e.h)}
+      <p class="text-[11px] text-slate-500 mt-2">Antes de las 14 h queda en el turno mañana; desde las 14 h, en el turno tarde. Se aplica a este mes y a los siguientes.</p></div>
+    <div class="flex justify-between pt-1">
+      <button onclick="removePerson(${i})" class="px-3 py-2 rounded-xl text-sm text-rose-600 hover:bg-rose-50 flex items-center gap-1"><i class="ph ph-trash"></i> Quitar de este mes</button>
+      <div class="flex gap-2"><button onclick="openFrancos(${i})" class="px-3 py-2 rounded-xl text-sm font-semibold bg-sky-50 text-sky-800 border border-sky-200 flex items-center gap-1"><i class="ph ph-calendar-check"></i> Francos</button><button onclick="savePerson(${i})" class="${btnP}">Guardar</button></div>
+    </div></div>`);
+}
+function savePerson(i) {
+  const name = document.getElementById('pe-name').value.trim(), h = readHour('pe');
+  if (!name || !h) return;
+  pushUndo();
+  const e = getBlock(cur.jid, cur.mk).employees[i], old = e.name;
+  e.name = name; e.h = h;
+  if (old !== name && getPat(cur.jid, old)) { setPat(cur.jid, name, getPat(cur.jid, old)); setPat(cur.jid, old, null); }
+  Object.keys(data.months).filter(k => k > cur.mk).forEach(k => {
+    const x = getBlock(cur.jid, k).employees.find(z => z.name === old);
+    if (x) { x.name = name; x.h = h; }
+  });
+  closeModal(); commit();
+}
+function removePerson(i) { pushUndo(); getBlock(cur.jid, cur.mk).employees.splice(i, 1); closeModal(); commit(); }
+function addPerson() {
+  openModal('<i class="ph ph-user-plus"></i> Agregar empleado', `<div class="p-5 space-y-4">
+    <div><label class="${lbl}">Nombre</label><input id="np-name" class="${inp}" /></div>
+    <div><label class="${lbl}">Horario habitual</label>${hourInputs('np', '07:00-15:00')}</div>
+    <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="np-future" checked class="accent-emerald-600" /> Agregar también en los meses siguientes</label>
+    <div class="flex justify-end gap-2"><button onclick="closeModal()" class="${btnS}">Cancelar</button><button onclick="saveNewPerson()" class="${btnP}">Agregar</button></div></div>`);
+  setTimeout(() => { const x = document.getElementById('np-name'); if (x && x.focus) x.focus(); }, 50);
+}
+function saveNewPerson() {
+  const name = document.getElementById('np-name').value.trim(), h = readHour('np');
+  if (!name) { toast('Falta el nombre', 'warn'); return; }
+  if (!h) return;
+  pushUndo();
+  const keys = document.getElementById('np-future').checked ? Object.keys(data.months).filter(k => k >= cur.mk) : [cur.mk];
+  keys.forEach(k => { const emps = getBlock(cur.jid, k).employees; if (!emps.some(e => e.name.toLowerCase() === name.toLowerCase())) emps.push({ name, h, days: {} }); });
+  closeModal(); commit();
+}
+
+// ---------- Feriados y cierres (para todo el local) ----------
+const firstOfMonth = () => `${cur.mk}-01`;
+function openAddHoliday(date) {
+  openModal('<i class="ph-fill ph-star text-amber-300"></i> Agregar feriado', `<div class="p-5 space-y-4">
+    <div class="grid grid-cols-2 gap-3"><div><label class="${lbl}">Fecha</label><input id="ah-date" type="date" value="${date || firstOfMonth()}" class="${inp}" /></div>
+      <div><label class="${lbl}">Nombre</label><input id="ah-desc" placeholder="Ej: Día de la Memoria" class="${inp}" /></div></div>
+    <div class="space-y-2">
+      <label class="flex items-start gap-3 p-3 rounded-xl border border-amber-200 bg-amber-50/50 cursor-pointer"><input type="radio" name="ah-kind" value="open" checked class="mt-1 accent-amber-600" />
+        <span><b class="text-sm">El local abre</b><br><span class="text-xs text-slate-500">Se resalta en la planilla y cada persona queda "sin definir" hasta que cargues si trabaja o no.</span></span></label>
+      <label class="flex items-start gap-3 p-3 rounded-xl border border-slate-200 cursor-pointer"><input type="radio" name="ah-kind" value="closed" class="mt-1 accent-slate-700" />
+        <span><b class="text-sm">El local cierra</b><br><span class="text-xs text-slate-500">Queda cerrado para todos los jefes y todas las personas.</span></span></label>
+    </div>
+    <div class="flex justify-end gap-2"><button onclick="closeModal()" class="${btnS}">Cancelar</button><button onclick="saveHoliday()" class="${btnP}">Agregar</button></div></div>`);
+}
+function saveHoliday() {
+  const d = document.getElementById('ah-date').value, desc = document.getElementById('ah-desc').value.trim();
+  const closed = [...document.querySelectorAll('input[name="ah-kind"]')].some(r => r.checked && r.value === 'closed');
+  if (!d || !desc) { toast('Poné fecha y nombre del feriado', 'warn'); return; }
+  pushUndo();
+  data.holidays[d] = desc;
+  if (closed) data.closedDates[d] = desc; else delete data.closedDates[d];
+  closeModal(); commit(); refreshConfigIfOpen();
+  toast('Feriado agregado', 'success');
+}
+function openAddClosure(date) {
+  openModal('<i class="ph-bold ph-lock-simple"></i> Agregar día de cierre', `<div class="p-5 space-y-4">
+    <p class="text-sm text-slate-600">El local cierra ese día para <b>todos</b> los jefes y todas las personas.</p>
+    <div class="grid grid-cols-2 gap-3"><div><label class="${lbl}">Fecha</label><input id="ac-date" type="date" value="${date || firstOfMonth()}" class="${inp}" /></div>
+      <div><label class="${lbl}">Motivo (opcional)</label><input id="ac-desc" placeholder="Ej: Inventario" class="${inp}" /></div></div>
+    <div class="flex justify-end gap-2"><button onclick="closeModal()" class="${btnS}">Cancelar</button><button onclick="saveClosure()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-white hover:bg-slate-900">Cerrar ese día</button></div></div>`);
+}
+function saveClosure() {
+  const d = document.getElementById('ac-date').value, desc = document.getElementById('ac-desc').value.trim();
+  if (!d) { toast('Elegí la fecha', 'warn'); return; }
+  pushUndo(); data.closedDates[d] = desc || true;
+  closeModal(); commit(); refreshConfigIfOpen();
+  toast('Día de cierre agregado', 'success');
+}
+function deleteEvent(k, kind) {
+  pushUndo();
+  if (kind === 'hol') { delete data.holidays[k]; delete data.closedDates[k]; } else delete data.closedDates[k];
+  commit(); refreshConfigIfOpen();
+  toast('Quitado (Ctrl+Z para deshacer)', 'info');
+}
+
+// ---------- Configuración ----------
+let cfgTab = null;
+const CFG_TABS = [['local', 'ph-storefront', 'Cobertura'], ['feriados', 'ph-star', 'Feriados'], ['cierres', 'ph-lock-simple', 'Días de cierre'], ['jefes', 'ph-users-three', 'Jefes'], ['guardado', 'ph-cloud-check', 'Guardado y respaldo']];
+function openConfig(tab) {
+  cfgTab = tab || cfgTab || 'local';
+  openModal('<i class="ph ph-gear-six"></i> Configuración', `<div class="flex min-h-[420px]">
+    <nav class="w-48 shrink-0 bg-slate-50 border-r border-slate-200 p-2 space-y-1">${CFG_TABS.map(([k, ic, t]) =>
+      `<button onclick="openConfig('${k}')" class="w-full text-left px-3 py-2.5 rounded-xl text-sm flex items-center gap-2 ${cfgTab === k ? 'bg-white shadow-sm border border-slate-200 font-semibold text-easy-700' : 'text-slate-600 hover:bg-white'}"><i class="ph ${ic} text-base"></i>${t}</button>`).join('')}</nav>
+    <div class="flex-1 p-5 space-y-5" id="cfg-body">${cfgBody()}</div></div>`, 'max-w-3xl');
+}
+function refreshConfigIfOpen() { const b = document.getElementById('cfg-body'); if (b && !document.getElementById('modal').classList.contains('hidden')) openConfig(); }
+function cfgBody() {
+  const s = data.settings;
+  if (cfgTab === 'guardado') return cfgSyncBody();
+  if (cfgTab === 'local') return `
+    <p class="text-sm p-3 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-100"><i class="ph-fill ph-storefront"></i> El local abre todos los días. Para un cierre puntual (feriado, inventario) usá "Días de cierre" o "Feriados".</p>
+    <div><h4 class="font-bold text-sm">Control de cobertura por turno</h4><p class="text-xs text-slate-500 mb-3">Una persona cuenta para un turno si trabaja al menos las horas indicadas dentro de ese horario (ej. de 15 a 21 cubre la tarde). Si quedan menos del mínimo, se marca en amarillo; si no queda nadie, en rojo.</p>
+      <div class="grid grid-cols-2 gap-3">
+        <div class="p-3 rounded-xl border border-amber-300 bg-amber-50"><label class="${lbl}"><i class="ph-fill ph-sun text-amber-500"></i> Turno mañana</label>${shiftInputs('shiftAM')}</div>
+        <div class="p-3 rounded-xl border border-indigo-300 bg-indigo-50"><label class="${lbl}"><i class="ph-fill ph-moon-stars text-indigo-500"></i> Turno tarde</label>${shiftInputs('shiftPM')}</div>
+        <div class="p-3 rounded-xl border border-slate-200"><label class="${lbl}">Mínimo de personas por turno</label>
+          <div class="flex items-center gap-2"><button onclick="stepMin(-1)" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold">−</button><span class="text-xl font-extrabold w-6 text-center">${s.minCover}</span><button onclick="stepMin(1)" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold">+</button></div></div>
+        <div class="p-3 rounded-xl border border-slate-200"><label class="${lbl}">Horas mínimas dentro del turno</label>
+          <div class="flex items-center gap-2"><button onclick="stepHours(-1)" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold">−</button><span class="text-xl font-extrabold w-6 text-center">${s.minHours}</span><button onclick="stepHours(1)" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold">+</button><span class="text-sm text-slate-500">horas</span></div></div>
+      </div></div>`;
+  if (cfgTab === 'feriados') {
+    const byYear = {};
+    Object.keys(data.holidays).sort().forEach(k => (byYear[k.slice(0, 4)] ||= []).push(k));
+    const y = String(data.months[cur.mk].year);
+    return `<div class="flex items-center justify-between"><div><h4 class="font-bold text-sm">Feriados</h4><p class="text-xs text-slate-500">Valen para todos los jefes. Se resaltan en la planilla.</p></div>
+      <button onclick="openAddHoliday()" class="${btnP} flex items-center gap-1"><i class="ph ph-plus"></i> Agregar feriado</button></div>
+      ${Object.keys(byYear).sort().reverse().map(yy => `<details ${yy === y ? 'open' : ''} class="rounded-xl border border-slate-200 overflow-hidden"><summary class="px-3 py-2 bg-slate-50 cursor-pointer text-sm font-semibold">${yy} <span class="text-slate-400 font-normal">· ${byYear[yy].length} feriado(s)</span></summary>
+        <div class="divide-y divide-slate-100">${byYear[yy].map(k => `<div class="flex items-center gap-3 px-3 py-2 text-sm">
+          <span class="w-24 font-mono text-xs text-slate-500">${k.slice(8)}/${k.slice(5, 7)}</span><span class="flex-1">${esc(data.holidays[k])}</span>
+          ${data.closedDates[k] ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-white">cierra</span>' : '<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">abre</span>'}
+          <button onclick="deleteEvent('${k}','hol')" class="p-1 text-slate-400 hover:text-rose-600"><i class="ph ph-trash"></i></button></div>`).join('')}</div></details>`).join('') || '<p class="text-sm text-slate-400">No hay feriados.</p>'}`;
+  }
+  if (cfgTab === 'cierres') {
+    const st = data.settings;
+    const ks = Object.keys(data.closedDates).filter(k => !data.holidays[k]).sort();
+    const years = [...new Set(Object.values(data.months).map(m => m.year))].sort();
+    const fx = (st.fixedClosures || []).slice().sort((a, b) => a[0] < b[0] ? -1 : 1);
+    return `<div><h4 class="font-bold text-sm">Cierra todos los años</h4><p class="text-xs text-slate-500 mb-2">El local cierra esos días todos los años, para todos los empleados, aunque tengan algo cargado.</p>
+      <div class="rounded-xl border border-slate-200 divide-y divide-slate-100">${fx.map(([md, t]) => `<div class="flex items-center gap-3 px-3 py-2 text-sm">
+        <span class="w-16 font-mono text-xs text-slate-500">${md.slice(3)}/${md.slice(0, 2)}</span><span class="flex-1">${esc(t)}</span>
+        <button onclick="delFixedClosure('${md}')" class="p-1 text-slate-400 hover:text-rose-600"><i class="ph ph-trash"></i></button></div>`).join('') || '<p class="text-sm text-slate-400 p-3 text-center">Ninguno.</p>'}</div>
+      <div class="flex flex-wrap gap-2 mt-2 items-end"><div><label class="${lbl}">Día</label><input id="fx-d" type="number" min="1" max="31" class="${inp} w-20" /></div>
+        <div><label class="${lbl}">Mes</label><select id="fx-m" class="${inp} w-32">${MONTHS.slice(1).map((mn, i) => `<option value="${i + 1}">${mn}</option>`).join('')}</select></div>
+        <div class="flex-1 min-w-[140px]"><label class="${lbl}">Motivo</label><input id="fx-t" placeholder="Ej: Navidad" class="${inp}" /></div>
+        <button onclick="addFixedClosure()" class="${btnS}">Agregar</button></div></div>
+    <div class="pt-4 border-t border-slate-100"><h4 class="font-bold text-sm">Día del Empleado de Comercio</h4><p class="text-xs text-slate-500 mb-2">Cambia cada año (si cae sábado o domingo suele pasar al lunes, pero no siempre). Elegí la fecha de cada año.</p>
+      <div class="rounded-xl border border-slate-200 divide-y divide-slate-100">${years.map(y => { const v = (st.empCom || {})[y] || '', sug = suggestEmpCom(y);
+        return `<div class="flex flex-wrap items-center gap-3 px-3 py-2 text-sm"><span class="w-12 font-bold">${y}</span>
+          <input type="date" value="${v}" min="${y}-01-01" max="${y}-12-31" onchange="setEmpCom(${y}, this.value)" class="border border-slate-300 rounded-lg px-2 py-1 text-sm" />
+          ${v ? `<span class="text-xs text-emerald-700"><i class="ph-fill ph-check-circle"></i> ${DOW[dowOfDn(dnOf(v))]} ${v.slice(8)}/${v.slice(5, 7)}</span><button onclick="setEmpCom(${y}, '')" class="text-xs text-slate-400 underline">quitar</button>`
+            : `<span class="text-xs text-amber-700"><i class="ph-fill ph-warning"></i> Sin definir</span><button onclick="setEmpCom(${y}, '${sug}')" class="text-xs px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200">Usar ${DOW[dowOfDn(dnOf(sug))].toLowerCase()} ${sug.slice(8)}/${sug.slice(5, 7)}</button>`}</div>`; }).join('')}</div></div>
+    <div class="pt-4 border-t border-slate-100"><div class="flex items-center justify-between"><div><h4 class="font-bold text-sm">Cierres puntuales</h4><p class="text-xs text-slate-500">Inventario, mudanza, etc. Solo ese día.</p></div>
+      <button onclick="openAddClosure()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-white flex items-center gap-1"><i class="ph ph-plus"></i> Agregar cierre</button></div>
+      <div class="rounded-xl border border-slate-200 divide-y divide-slate-100 mt-2">${ks.map(k => `<div class="flex items-center gap-3 px-3 py-2 text-sm">
+        <span class="w-24 font-mono text-xs text-slate-500">${k.slice(8)}/${k.slice(5, 7)}/${k.slice(0, 4)}</span><span class="flex-1">${typeof data.closedDates[k] === 'string' ? esc(data.closedDates[k]) : 'Cierre del local'}</span>
+        <button onclick="deleteEvent('${k}','close')" class="p-1 text-slate-400 hover:text-rose-600"><i class="ph ph-trash"></i></button></div>`).join('') || '<p class="text-sm text-slate-400 p-4 text-center">No hay cierres puntuales.</p>'}</div></div>`;
+  }
+  return `<div class="flex items-center justify-between"><div><h4 class="font-bold text-sm">Jefes / bloques</h4><p class="text-xs text-slate-500">Cada jefe tiene su propia planilla y su clave de 6 números para editarla. Hasta 10.</p></div>
+      <button onclick="openAddJefe()" ${data.jefes.length >= 10 ? 'disabled' : ''} class="${btnP} flex items-center gap-1 disabled:opacity-40"><i class="ph ph-plus"></i> Agregar jefe</button></div>
+    <div class="space-y-2">${data.jefes.map((j, i) => `<div class="flex items-center gap-2 p-2 rounded-xl border border-slate-200">
+      <span class="w-7 h-7 rounded-lg bg-easy-50 text-easy-700 font-bold text-xs flex items-center justify-center">${i + 1}</span>
+      <input value="${esc(j.name)}" onchange="renameJefeLocked('${j.id}', this.value)" class="${inp}" />
+      <button onclick="openChangePin('${j.id}')" class="shrink-0 px-2.5 py-2 rounded-lg text-xs font-semibold border ${j.pinHash ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50' : 'bg-amber-50 border-amber-300 text-amber-800'} flex items-center gap-1"><i class="ph ph-lock-key"></i>${j.pinHash ? 'Cambiar clave' : 'Crear clave'}</button>
+      <button onclick="deleteJefeLocked('${j.id}')" ${data.jefes.length <= 1 ? 'disabled' : ''} title="Eliminar jefe" class="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30"><i class="ph ph-trash"></i></button></div>`).join('')}</div>`;
+}
+// 26 de septiembre; si cae sábado o domingo se sugiere el lunes siguiente
+function suggestEmpCom(y) { const n = dnOf(`${y}-09-26`), dw = dowOfDn(n); return isoOf(dw === 6 ? n + 2 : dw === 0 ? n + 1 : n); }
+function setEmpCom(y, v) { pushUndo(); data.settings.empCom ||= {}; if (v) data.settings.empCom[y] = v; else delete data.settings.empCom[y]; commit(); openConfig('cierres'); }
+function addFixedClosure() {
+  const d = +document.getElementById('fx-d').value, m = +document.getElementById('fx-m').value, t = document.getElementById('fx-t').value.trim();
+  if (!d || d > 31) { toast('Poné el día', 'warn'); return; }
+  const md = `${pad2(m)}-${pad2(d)}`;
+  pushUndo(); data.settings.fixedClosures = (data.settings.fixedClosures || []).filter(f => f[0] !== md).concat([[md, t || 'Cierre anual']]);
+  commit(); openConfig('cierres');
+}
+function delFixedClosure(md) { pushUndo(); data.settings.fixedClosures = data.settings.fixedClosures.filter(f => f[0] !== md); commit(); openConfig('cierres'); }
+function toggleClosedDay(dw) { pushUndo(); const a = data.settings.closedWeekdays, i = a.indexOf(dw); if (i >= 0) a.splice(i, 1); else a.push(dw); commit(); openConfig(); }
+function stepMin(d) { pushUndo(); data.settings.minCover = Math.min(10, Math.max(1, data.settings.minCover + d)); commit(); openConfig(); }
+function shiftInputs(key) {
+  const [a, b] = data.settings[key].split('-');
+  return `<div class="flex items-center gap-2"><input type="time" value="${a}" onchange="setShift('${key}', this.value, null)" class="${inp}" /><span class="text-sm">a</span><input type="time" value="${b}" onchange="setShift('${key}', null, this.value)" class="${inp}" /></div>`;
+}
+function setShift(key, a, b) {
+  const [a0, b0] = data.settings[key].split('-');
+  const h = normH(`${a || a0}-${b || b0}`);
+  if (!h) { toast('La salida tiene que ser después de la entrada', 'warn'); openConfig(); return; }
+  pushUndo(); data.settings[key] = h; commit(); openConfig(); toast('Guardado', 'success');
+}
+function stepHours(d) { pushUndo(); data.settings.minHours = Math.min(12, Math.max(1, data.settings.minHours + d)); commit(); openConfig(); }
+function setCheck(key, v) { const n = toMin(v); if (isNaN(n)) return; pushUndo(); data.settings[key] = fromMin(n); commit(); toast('Guardado', 'success'); }
+function renameJefe(id, v) { pushUndo(); data.jefes.find(j => j.id === id).name = v.trim() || 'Jefe'; commit(); }
+function addJefe() {
+  if (data.jefes.length >= 10) return;
+  pushUndo();
+  let n = data.jefes.length + 1, id; do { id = 'j' + n++; } while (data.jefes.some(j => j.id === id));
+  data.jefes.push({ id, name: `Jefe ${data.jefes.length + 1}` });
+  Object.keys(data.months).forEach(k => getBlock(id, k));
+  commit(); openConfig();
+}
+function deleteJefe(id) {
+  if (data.jefes.length <= 1) return;
+  const j = data.jefes.find(x => x.id === id);
+  openModal('¿Eliminar jefe?', `<div class="p-5 space-y-4"><p class="text-sm">Se borra <b>${esc(j.name)}</b> con toda su planilla. Podés deshacer con Ctrl+Z en esta sesión.</p>
+    <div class="flex justify-end gap-2"><button onclick="openConfig()" class="${btnS}">Cancelar</button><button onclick="doDeleteJefe('${id}')" class="px-4 py-2 rounded-xl text-sm font-semibold bg-rose-600 text-white">Eliminar</button></div></div>`);
+}
+function doDeleteJefe(id) { pushUndo(); data.jefes = data.jefes.filter(j => j.id !== id); delete data.blocks[id]; if (cur.jid === id) cur.jid = data.jefes[0].id; commit(); openConfig(); }
+
+// ---------- Datos ----------
+function exportCSV() {
+  hideDataMenu();
+  const v = buildView(cur.jid, cur.mk);
+  const label = c => c.t === 'closed' ? 'X' : c.t === 'st' ? c.s : c.t === 'opt' ? '?' : c.ft ? 'FT' : c.own ? fmtHs(c.h) : 'T';
+  const rows = [['Persona', 'Horario habitual', ...v.days.map(d => d.d)].join(';')];
+  v.emps.forEach((e, i) => rows.push([e.name, fmtHs(e.h), ...v.cells[i].map(label)].join(';')));
+  download(`Planilla_${cur.mk}_${data.jefes.find(j => j.id === cur.jid).name}.csv`, '﻿' + rows.join('\n'), 'text/csv');
+}
+function exportJSON() { hideDataMenu(); download(`Planilla_copia_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data, null, 2), 'application/json'); }
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function importJSON(ev) {
+  hideDataMenu();
+  const f = ev.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = e => {
+    try {
+      const p = JSON.parse(e.target.result);
+      if (!p || !p.jefes || !p.blocks || !p.months || ![3, 4].includes(p.v)) throw new Error('formato');
+      requireMaster('Cargar copia de seguridad', () => { pushUndo(); data = normalizeData(p); commit(); toast('Copia cargada', 'success'); });
+    } catch (err) { toast('Ese archivo no es una copia válida', 'warn'); }
+  };
+  r.readAsText(f);
+}
+function confirmExcel() {
+  hideDataMenu();
+  openModal('¿Volver al Excel?', `<div class="p-5 space-y-4"><p class="text-sm">Se borran todos los cambios y vuelven los datos del Excel (el primer jefe con tu bloque, los demás vacíos). Podés deshacer con Ctrl+Z en esta sesión.</p>
+    <div class="flex justify-end gap-2"><button onclick="closeModal()" class="${btnS}">Cancelar</button><button onclick="doResetExcel()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-rose-600 text-white">Sí, volver al Excel</button></div></div>`);
+}
+function doResetExcel() { requireMaster('Volver a los datos del Excel', doResetExcelRaw); }
+function doResetExcelRaw() {
+  pushUndo(); data = normalizeData(buildData(data.jefes.map(j => j.name), 'excel'));
+  cur = { jid: 'j1', mk: todayKey() }; closeModal(); commit(); toast('Datos del Excel restaurados', 'info');
+}
+
+// ---------- Modal y avisos ----------
+function openModal(title, body, size) {
+  document.getElementById('modal-title').innerHTML = title;
+  document.getElementById('modal-body').innerHTML = body;
+  document.getElementById('modal-card').className = 'bg-white rounded-2xl shadow-2xl w-full overflow-hidden ' + (size || 'max-w-md');
+  const m = document.getElementById('modal'); m.classList.remove('hidden'); m.classList.add('flex');
+}
+function closeModal() { const m = document.getElementById('modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+function toast(msg, type = 'info') {
+  const c = { success: 'bg-emerald-800', info: 'bg-slate-800', warn: 'bg-amber-600' }[type] || 'bg-slate-800';
+  const t = document.createElement('div');
+  t.className = `${c} text-white text-sm px-4 py-2.5 rounded-xl shadow-lg transition-opacity duration-300`;
+  t.textContent = msg;
+  document.getElementById('toast-box').appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, 2800);
+}
+
+// ---------- Primera vez ----------
+function openSetup() { const s = document.getElementById('setup'); s.classList.remove('hidden'); s.classList.add('flex'); renderSetup(); }
+function renderSetup() {
+  const s = setupState;
+  document.getElementById('setup-body').innerHTML = `
+    <label class="${lbl}">¿Cuántos jefes vas a manejar?</label>
+    <div class="grid grid-cols-10 gap-1.5 mb-5">${Array.from({ length: 10 }, (_, i) => i + 1).map(n =>
+      `<button onclick="setN(${n})" class="py-2 rounded-lg font-bold text-sm border ${n === s.n ? 'bg-easy-600 text-white border-easy-600' : 'bg-white hover:bg-slate-50 border-slate-200'}">${n}</button>`).join('')}</div>
+    <label class="${lbl}">Nombre y clave de cada jefe <span class="font-normal text-slate-400">(la clave es de 6 números y se pide para editar)</span></label>
+    <div class="space-y-2 mb-5 max-h-64 overflow-y-auto">${Array.from({ length: s.n }, (_, i) => `<div class="flex gap-2"><input data-sn="${i}" value="${esc(s.names[i] || '')}" placeholder="Jefe ${i + 1}" class="${inp}" />
+      <input data-sp="${i}" value="${esc((s.pins || [])[i] || '')}" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="Clave" class="${inp} !w-32 text-center tracking-[0.3em]" /></div>`).join('')}</div>
+    <button onclick="finishSetup()" class="w-full ${btnP} py-3">Empezar</button>
+    <div class="mt-4 pt-4 border-t border-slate-100 text-center"><p class="text-xs text-slate-500 mb-2">¿Otro jefe ya armó la planilla en el disco compartido?</p>
+      <button onclick="setupJoin()" class="${btnS} w-full flex items-center justify-center gap-1.5"><i class="ph ph-folder-open"></i> Unirme a la planilla compartida</button></div>`;
+}
+function setN(n) {
+  document.querySelectorAll('[data-sn]').forEach(x => setupState.names[+x.dataset.sn] = x.value);
+  setupState.pins ||= []; document.querySelectorAll('[data-sp]').forEach(x => setupState.pins[+x.dataset.sp] = x.value);
+  setupState.n = n;
+  for (let i = 0; i < n; i++) setupState.names[i] ||= `Jefe ${i + 1}`;
+  renderSetup();
+}
+let bound = false;
+function bindOnce() { if (!bound) { bindGrid(); bound = true; } }
+async function finishSetup() {
+  document.querySelectorAll('[data-sn]').forEach(x => setupState.names[+x.dataset.sn] = x.value);
+  setupState.pins ||= []; document.querySelectorAll('[data-sp]').forEach(x => setupState.pins[+x.dataset.sp] = x.value.trim());
+  const names = setupState.names.slice(0, setupState.n).map((s, i) => (s || '').trim() || `Jefe ${i + 1}`);
+  const bad = names.findIndex((n, i) => !validPin(setupState.pins[i]));
+  if (bad >= 0) { toast(`Falta la clave de 6 números de ${names[bad]}`, 'warn'); return; }
+  data = normalizeData(buildData(names, 'empty'));
+  for (const j of data.jefes) { const i = data.jefes.indexOf(j); j.pinHash = await pinHashOf(j.id, setupState.pins[i]); UNLOCKED.add(j.id); }
+  cur = { jid: 'j1', mk: todayKey() };
+  if (!data.months[cur.mk]) cur.mk = Object.keys(data.months).sort().pop();
+  saveData();
+  const s = document.getElementById('setup'); s.classList.add('hidden'); s.classList.remove('flex');
+  bindOnce(); renderAll();
+  syncInit(); startUpdateChecks();
+}
+async function setupJoin() {
+  data = normalizeData(buildData(['Jefe 1'], 'empty'));
+  cur = { jid: 'j1', mk: todayKey() };
+  if (!data.months[cur.mk]) cur.mk = Object.keys(data.months).sort().pop();
+  const s = document.getElementById('setup'); s.classList.add('hidden'); s.classList.remove('flex');
+  bindOnce(); renderAll();
+  await chooseSharedFolder();
+  if (SYNC.state !== 'ok') toast('Si no elegís la carpeta compartida, podés hacerlo después en Configuración → Guardado y respaldo', 'info');
+}
+function init() {
+  tool = null;
+  data = loadSaved();
+  if (!data) { openSetup(); renderUpdateChip(); setTimeout(() => checkUpdate(false), 2500); return; }
+  cur = { jid: data.jefes[0].id, mk: todayKey() };
+  if (!data.months[cur.mk]) cur.mk = Object.keys(data.months).sort().pop();
+  saveData(); bindOnce(); renderAll();
+  syncInit(); startUpdateChecks();
+}
+window.addEventListener('DOMContentLoaded', init);
+
+// ================= Claves de jefe =================
+// Cada jefe tiene una clave de 6 números que se pide para editar su planilla.
+// Solo se guarda una huella (SHA-256), nunca la clave. La clave maestra tampoco está escrita: solo su huella.
+const MASTER_HASH = 'c0076f2f2fc764d1e1cbe07b51e1257126d346f1f0e533603423b3f8bb8eb041';
+const UNLOCKED = new Set();
+let pinPending = null, pinFails = 0, pinBlockUntil = 0;
+async function sha256hex(s) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+const pinHashOf = (jid, pin) => sha256hex(`planilla-jefe:${jid}:${pin}`);
+async function pbkdf2hex(s, salt, it) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(s), 'PBKDF2', false, ['deriveBits']);
+  const b = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: it }, k, 256);
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+const isMasterKey = async v => /^\d{12}$/.test(v || '') && (await pbkdf2hex(v, 'planilla-personal/master/v2', 250000)) === MASTER_HASH;
+const validPin = v => /^\d{6}$/.test(v || '');
+const jefeOf = id => data.jefes.find(j => j.id === id);
+const pinInput = (id, ph, max = 6) => `<input id="${id}" type="password" inputmode="numeric" autocomplete="off" maxlength="${max}" placeholder="${ph}" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-center text-xl tracking-[0.4em] font-bold focus:outline-none focus:ring-2 focus:ring-easy-500/30 focus:border-easy-500" />`;
+const val = id => { const e = document.getElementById(id); return e ? String(e.value || '').trim() : ''; };
+function pinErr(msg) { const e = document.getElementById('pin-err'); if (e) e.textContent = msg; else toast(msg, 'warn'); }
+function focusLater(id) { setTimeout(() => { const e = document.getElementById(id); if (e && e.focus) e.focus(); }, 60); }
+
+// Devuelve true si se puede editar ese jefe (pide la clave si hace falta)
+function ensureUnlocked(jid) {
+  return new Promise(res => {
+    if (UNLOCKED.has(jid)) return res(true);
+    pinPending = res;
+    if (!jefeOf(jid).pinHash) openCreatePin(jid); else openPinPrompt(jid);
+  });
+}
+function pinDone(ok) { const r = pinPending; pinPending = null; if (ok) closeModal(); if (r) r(ok); }
+function pinCancel() { closeModal(); pinDone(false); }
+
+function openPinPrompt(jid) {
+  const j = jefeOf(jid);
+  openModal('<i class="ph-fill ph-lock-key"></i> Clave de ' + esc(j.name), `<div class="p-6 space-y-4 text-center">
+    <p class="text-sm text-slate-600">Para editar la planilla de <b>${esc(j.name)}</b> ingresá su clave de 6 números.</p>
+    <div onkeydown="if(event.key==='Enter') pinSubmit('${jid}')">${pinInput('pin-in', '••••••', 12)}</div>
+    <p id="pin-err" class="text-sm text-rose-600 h-5"></p>
+    <button onclick="pinSubmit('${jid}')" class="${btnP} w-full py-2.5">Entrar</button>
+    <div class="flex justify-between text-xs"><button onclick="pinCancel()" class="text-slate-500 underline">Cancelar</button><button onclick="openPinReset('${jid}')" class="text-slate-500 underline">Olvidé la clave</button></div></div>`, 'max-w-sm');
+  focusLater('pin-in');
+}
+async function pinSubmit(jid) {
+  if (Date.now() < pinBlockUntil) { pinErr(`Demasiados intentos. Esperá ${Math.ceil((pinBlockUntil - Date.now()) / 1000)} segundos.`); return; }
+  const v = val('pin-in'), j = jefeOf(jid);
+  const ok = (validPin(v) && (await pinHashOf(jid, v)) === j.pinHash) || (await isMasterKey(v));
+  if (!ok) {
+    pinFails++;
+    if (pinFails >= 5) { pinFails = 0; pinBlockUntil = Date.now() + 30000; pinErr('Clave incorrecta. Esperá 30 segundos.'); }
+    else pinErr('Clave incorrecta');
+    const e = document.getElementById('pin-in'); if (e) { e.value = ''; if (e.focus) e.focus(); }
+    return;
+  }
+  pinFails = 0; UNLOCKED.add(jid); pinDone(true);
+}
+function openCreatePin(jid, fromConfig) {
+  const j = jefeOf(jid);
+  openModal('<i class="ph-fill ph-lock-key"></i> Crear clave de ' + esc(j.name), `<div class="p-6 space-y-3">
+    <p class="text-sm text-slate-600">${esc(j.name)} todavía no tiene clave. Creá una de <b>6 números</b>: se va a pedir cada vez que se quiera editar su planilla.</p>
+    <div><label class="${lbl}">Clave nueva</label>${pinInput('pin-new', '6 números')}</div>
+    <div onkeydown="if(event.key==='Enter') saveNewPin('${jid}', ${!!fromConfig})"><label class="${lbl}">Repetila</label>${pinInput('pin-rep', '6 números')}</div>
+    <p id="pin-err" class="text-sm text-rose-600 h-5"></p>
+    <div class="flex justify-end gap-2"><button onclick="${fromConfig ? "openConfig('jefes')" : 'pinCancel()'}" class="${btnS}">Cancelar</button><button onclick="saveNewPin('${jid}', ${!!fromConfig})" class="${btnP}">Guardar clave</button></div></div>`, 'max-w-sm');
+  focusLater('pin-new');
+}
+async function setJefePin(jid, pin) { const h = await pinHashOf(jid, pin); pushUndo(); jefeOf(jid).pinHash = h; commit(); UNLOCKED.add(jid); }
+function checkNewPin(a, b) {
+  if (!validPin(a)) { pinErr('La clave tiene que ser de 6 números'); return false; }
+  if (a !== b) { pinErr('Las dos claves no coinciden'); return false; }
+  return true;
+}
+async function saveNewPin(jid, fromConfig) {
+  const a = val('pin-new'), b = val('pin-rep');
+  if (!checkNewPin(a, b)) return;
+  await setJefePin(jid, a);
+  toast(`Clave guardada para ${jefeOf(jid).name}`, 'success');
+  if (fromConfig) openConfig('jefes'); else pinDone(true);
+}
+function openChangePin(jid) {
+  const j = jefeOf(jid);
+  if (!j.pinHash) { openCreatePin(jid, true); return; }
+  openModal('<i class="ph-fill ph-lock-key"></i> Cambiar clave de ' + esc(j.name), `<div class="p-6 space-y-3">
+    <div><label class="${lbl}">Clave actual</label>${pinInput('pin-old', '••••••', 12)}</div>
+    <div><label class="${lbl}">Clave nueva</label>${pinInput('pin-new', '6 números')}</div>
+    <div onkeydown="if(event.key==='Enter') saveChangedPin('${jid}')"><label class="${lbl}">Repetila</label>${pinInput('pin-rep', '6 números')}</div>
+    <p id="pin-err" class="text-sm text-rose-600 h-5"></p>
+    <div class="flex justify-between items-center"><button onclick="openPinReset('${jid}', true)" class="text-xs text-slate-500 underline">Olvidé la clave</button>
+      <div class="flex gap-2"><button onclick="openConfig('jefes')" class="${btnS}">Cancelar</button><button onclick="saveChangedPin('${jid}')" class="${btnP}">Cambiar</button></div></div></div>`, 'max-w-sm');
+  focusLater('pin-old');
+}
+async function saveChangedPin(jid) {
+  const o = val('pin-old'), a = val('pin-new'), b = val('pin-rep');
+  const ok = (validPin(o) && (await pinHashOf(jid, o)) === jefeOf(jid).pinHash) || (await isMasterKey(o));
+  if (!ok) { pinErr('La clave actual no es correcta'); return; }
+  if (!checkNewPin(a, b)) return;
+  await setJefePin(jid, a);
+  toast('Clave cambiada', 'success'); openConfig('jefes');
+}
+// Olvidé la clave: se resetea con la clave maestra
+function openPinReset(jid, fromConfig) {
+  const j = jefeOf(jid);
+  openModal('<i class="ph ph-key"></i> Resetear clave de ' + esc(j.name), `<div class="p-6 space-y-3">
+    <p class="text-sm text-slate-600">Para poner una clave nueva hace falta la <b>clave maestra</b>.</p>
+    <div><label class="${lbl}">Clave maestra</label>${pinInput('pin-master', '••••••••••••', 12)}</div>
+    <div><label class="${lbl}">Clave nueva de ${esc(j.name)}</label>${pinInput('pin-new', '6 números')}</div>
+    <div onkeydown="if(event.key==='Enter') saveResetPin('${jid}', ${!!fromConfig})"><label class="${lbl}">Repetila</label>${pinInput('pin-rep', '6 números')}</div>
+    <p id="pin-err" class="text-sm text-rose-600 h-5"></p>
+    <div class="flex justify-end gap-2"><button onclick="${fromConfig ? "openConfig('jefes')" : 'pinCancel()'}" class="${btnS}">Cancelar</button><button onclick="saveResetPin('${jid}', ${!!fromConfig})" class="${btnP}">Guardar clave nueva</button></div></div>`, 'max-w-sm');
+  focusLater('pin-master');
+}
+async function saveResetPin(jid, fromConfig) {
+  if (Date.now() < pinBlockUntil) { pinErr('Demasiados intentos. Esperá unos segundos.'); return; }
+  if (!(await isMasterKey(val('pin-master')))) {
+    pinFails++; if (pinFails >= 5) { pinFails = 0; pinBlockUntil = Date.now() + 30000; }
+    pinErr('Clave maestra incorrecta'); return;
+  }
+  const a = val('pin-new'), b = val('pin-rep');
+  if (!checkNewPin(a, b)) return;
+  pinFails = 0;
+  await setJefePin(jid, a);
+  toast(`Clave de ${jefeOf(jid).name} reseteada`, 'success');
+  if (fromConfig) openConfig('jefes'); else pinDone(true);
+}
+// Acciones que borran la planilla de todos: solo con clave maestra
+function requireMaster(title, cb) {
+  openModal('<i class="ph ph-key"></i> ' + esc(title), `<div class="p-6 space-y-3">
+    <p class="text-sm text-slate-600">Esto cambia la planilla de <b>todos los jefes</b>. Ingresá la clave maestra.</p>
+    <div onkeydown="if(event.key==='Enter') masterSubmit()">${pinInput('pin-master', '••••••••••••', 12)}</div>
+    <p id="pin-err" class="text-sm text-rose-600 h-5"></p>
+    <div class="flex justify-end gap-2"><button onclick="closeModal()" class="${btnS}">Cancelar</button><button onclick="masterSubmit()" class="${btnP}">Continuar</button></div></div>`, 'max-w-sm');
+  window.__masterCb = cb; focusLater('pin-master');
+}
+async function masterSubmit() {
+  if (!(await isMasterKey(val('pin-master')))) { pinErr('Clave maestra incorrecta'); return; }
+  const cb = window.__masterCb; window.__masterCb = null; closeModal(); if (cb) await cb();
+}
+
+// ---- Enganches con el resto de la app
+async function toggleEditLocked() {
+  if (!edit && !(await ensureUnlocked(cur.jid))) return;
+  toggleEditRaw();
+}
+async function renameJefeLocked(id, v) {
+  if (!(await ensureUnlocked(id))) { openConfig('jefes'); return; }
+  renameJefe(id, v); openConfig('jefes');
+}
+async function deleteJefeLocked(id) {
+  if (!(await ensureUnlocked(id))) { openConfig('jefes'); return; }
+  deleteJefe(id);
+}
+function openAddJefe() {
+  if (data.jefes.length >= 10) return;
+  openModal('<i class="ph ph-user-plus"></i> Agregar jefe', `<div class="p-6 space-y-3">
+    <div><label class="${lbl}">Nombre del jefe o bloque</label><input id="nj-name" class="${inp}" placeholder="Ej: Ferretería" /></div>
+    <div><label class="${lbl}">Clave de 6 números</label>${pinInput('pin-new', '6 números')}</div>
+    <div onkeydown="if(event.key==='Enter') saveAddJefe()"><label class="${lbl}">Repetila</label>${pinInput('pin-rep', '6 números')}</div>
+    <p class="text-xs text-slate-500">La clave se pide cada vez que alguien quiera editar la planilla de este jefe.</p>
+    <p id="pin-err" class="text-sm text-rose-600 h-5"></p>
+    <div class="flex justify-end gap-2"><button onclick="openConfig('jefes')" class="${btnS}">Cancelar</button><button onclick="saveAddJefe()" class="${btnP}">Agregar</button></div></div>`, 'max-w-sm');
+  focusLater('nj-name');
+}
+async function saveAddJefe() {
+  const name = val('nj-name'), a = val('pin-new'), b = val('pin-rep');
+  if (!name) { pinErr('Poné el nombre'); return; }
+  if (!checkNewPin(a, b)) return;
+  pushUndo();
+  let n = data.jefes.length + 1, id; do { id = 'j' + n++; } while (data.jefes.some(j => j.id === id));
+  data.jefes.push({ id, name, pinHash: await pinHashOf(id, a) });
+  Object.keys(data.months).forEach(k => getBlock(id, k));
+  UNLOCKED.add(id); commit(); openConfig('jefes');
+  toast(`Se agregó ${name}`, 'success');
+}
+
+// ================= Guardado compartido y respaldos =================
+// Datos compartidos: <carpeta>/planilla_datos.json  { app, rev, savedAt, savedBy, data }
+// Copias: <carpeta>/Backups/planilla_AAAA-MM-DD_HHh.json (+ la misma copia en la carpeta extra, ej. OneDrive)
+const SYNC_FILE = 'planilla_easy_datos.json';
+const SYNC = { dir: null, extra: null, state: 'off', extraState: 'off', rev: 0, base: null, dirty: false, busy: false,
+  lastMod: 0, lastBy: '', lastAt: '', timer: null, poll: null, applying: false, err: '' };
+const syncUser = () => { try { return localStorage.getItem('planilla_user') || ''; } catch (e) { return ''; } };
+const fsSupported = () => typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
+
+// ---- IndexedDB para recordar las carpetas elegidas
+function idb() {
+  return new Promise((res, rej) => { const r = indexedDB.open('planilla_easy', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+}
+async function idbGet(k) { try { const db = await idb(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch (e) { return null; } }
+async function idbSet(k, v) { try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; }); } catch (e) { } }
+
+// ---- Archivos
+async function fsRead(dir, name) {
+  try { const fh = await dir.getFileHandle(name); const f = await fh.getFile(); return { text: await f.text(), mod: f.lastModified }; }
+  catch (e) { if (e && e.name === 'NotFoundError') return null; throw e; }
+}
+async function fsMod(dir, name) { try { const fh = await dir.getFileHandle(name); return (await fh.getFile()).lastModified; } catch (e) { return null; } }
+async function fsWrite(dir, name, text) { const fh = await dir.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(text); await w.close(); }
+async function hasPerm(h, ask) {
+  if (!h) return false;
+  const o = { mode: 'readwrite' };
+  if ((await h.queryPermission(o)) === 'granted') return true;
+  return ask ? (await h.requestPermission(o)) === 'granted' : false;
+}
+
+// ---- Fusión de cambios de dos personas (base = lo último que leyó esta PC)
+function merge3(b, m, t, ctx) {
+  const eq = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  if (eq(m, t)) return m;
+  if (eq(m, b)) return t;
+  if (eq(t, b)) return m;
+  const isO = x => x && typeof x === 'object';
+  if (Array.isArray(m) && Array.isArray(t) && [...m, ...t].every(x => isO(x) && typeof x.name === 'string')) {
+    const by = a => new Map((a || []).map(x => [x.name, x]));
+    const bm = by(Array.isArray(b) ? b : []), mm = by(m), tm = by(t), out = [];
+    [...t.map(x => x.name), ...m.map(x => x.name).filter(n => !tm.has(n))].forEach(n => { const r = merge3(bm.get(n), mm.get(n), tm.get(n), ctx); if (r !== undefined) out.push(r); });
+    return out;
+  }
+  if (isO(m) && isO(t) && !Array.isArray(m) && !Array.isArray(t)) {
+    const out = {}, bb = isO(b) && !Array.isArray(b) ? b : {};
+    new Set([...Object.keys(m), ...Object.keys(t)]).forEach(k => { const r = merge3(bb[k], m[k], t[k], ctx); if (r !== undefined) out[k] = r; });
+    return out;
+  }
+  ctx.conflicts++;
+  return m; // mismo dato cambiado por los dos: gana el último que guarda
+}
+
+// ---- Conexión
+async function syncInit() {
+  if (!fsSupported()) { SYNC.state = 'unsupported'; renderSyncChip(); openStoragePrompt(); return; }
+  SYNC.dir = await idbGet('dir'); SYNC.extra = await idbGet('extra');
+  if (!SYNC.dir) { SYNC.state = 'off'; renderSyncChip(); openStoragePrompt(); return; }
+  if (await hasPerm(SYNC.dir, false)) { await syncConnect(); return; }
+  SYNC.state = 'needperm'; renderSyncChip(); openConnectPrompt();
+}
+// Al abrir sin lugar de guardado: se pide sí o sí
+function openStoragePrompt() {
+  if (SYNC.state === 'unsupported') {
+    openModal('<i class="ph ph-warning"></i> Este navegador no puede guardar la planilla', `<div class="p-5 space-y-4">
+      <p class="text-sm">Para guardar en la carpeta compartida hay que abrir la planilla con <b>Chrome, Edge o Vivaldi</b>. En este navegador los datos quedan solo en esta PC y se pueden perder.</p>
+      <div class="flex justify-end"><button onclick="closeModal()" class="${btnS}">Entendido</button></div></div>`);
+    return;
+  }
+  openModal('<i class="ph ph-folder-simple-user"></i> ¿Dónde se guarda la planilla?', `<div class="p-5 space-y-4">
+    <p class="text-sm">Todavía no elegiste dónde guardar. Si no elegís una carpeta, los datos quedan solo en el navegador de esta PC y <b>se pueden perder</b>.</p>
+    <ol class="text-sm space-y-1.5 list-decimal pl-5 text-slate-700">
+      <li>Tocá <b>Elegir carpeta</b> y buscá la carpeta del disco compartido donde está esta planilla. <b>Es la misma para todos los jefes.</b></li>
+      <li>Si ahí ya hay una planilla de otro jefe, se abre esa. Si no, se guarda la tuya y los demás se suman.</li>
+    </ol>
+    <p class="text-xs text-slate-500 bg-slate-50 rounded-lg p-2.5"><i class="ph ph-info"></i> Esto se hace <b>una sola vez en esta PC</b>. Las próximas veces solo vas a tocar "Conectar".</p>
+    <div class="flex items-center justify-between gap-2 pt-1">
+      <button onclick="skipStorage()" class="text-xs text-slate-500 underline">Ahora no (solo en esta PC)</button>
+      <button onclick="storagePromptPick()" class="${btnP} flex items-center gap-1.5"><i class="ph ph-folder-open"></i> Elegir carpeta</button></div></div>`);
+}
+async function storagePromptPick() {
+  await chooseSharedFolder();
+  if (SYNC.state === 'ok') closeModal();
+}
+function skipStorage() { closeModal(); renderSyncChip(); toast('Ojo: los cambios quedan solo en esta PC', 'warn'); }
+function openConnectPrompt() {
+  openModal('<i class="ph ph-plugs-connected"></i> Planilla compartida', `<div class="p-6 space-y-5 text-center">
+    <div class="w-14 h-14 mx-auto rounded-2xl bg-easy-50 text-easy-600 flex items-center justify-center"><i class="ph-fill ph-cloud-check text-3xl"></i></div>
+    <p class="text-sm text-slate-600">Tocá <b>Conectar</b> para abrir la planilla que comparten todos los jefes.<br><span class="text-xs text-slate-400">Si el navegador ofrece "Permitir en cada visita", elegilo y no vuelve a preguntar.</span></p>
+    <button onclick="connectClick()" class="${btnP} w-full py-3 text-base flex items-center justify-center gap-2"><i class="ph ph-plugs-connected"></i> Conectar</button>
+    <button onclick="closeModal()" class="text-xs text-slate-400 underline">Ahora no</button></div>`, 'max-w-sm');
+}
+async function connectClick() {
+  try {
+    if (!(await hasPerm(SYNC.dir, true))) { toast('Sin permiso no se pueden usar los datos compartidos', 'warn'); return; }
+    if (SYNC.extra) { try { await hasPerm(SYNC.extra, true); } catch (e) { } }
+    closeModal(); await syncConnect();
+  } catch (e) { syncFail(e); }
+}
+async function chooseSharedFolder() {
+  if (!fsSupported()) { toast('Este navegador no permite guardar en carpetas. Usá Chrome, Edge o Vivaldi.', 'warn'); return; }
+  let dir;
+  try { dir = await window.showDirectoryPicker({ id: 'planilla-compartida', mode: 'readwrite' }); } catch (e) { return; }
+  SYNC.dir = dir; await idbSet('dir', dir);
+  await syncConnect(true);
+  refreshConfigIfOpen();
+}
+async function chooseExtraFolder() {
+  if (!fsSupported()) return;
+  let dir;
+  try { dir = await window.showDirectoryPicker({ id: 'planilla-respaldo', mode: 'readwrite' }); } catch (e) { return; }
+  SYNC.extra = dir; await idbSet('extra', dir); SYNC.extraState = 'ok';
+  await snapshot('manual');
+  toast(`Las copias también se guardan en "${dir.name}"`, 'success'); refreshConfigIfOpen(); renderSyncChip();
+}
+async function syncConnect(first) {
+  try {
+    const f = await fsRead(SYNC.dir, SYNC_FILE);
+    if (!f) {
+      // carpeta nueva: los datos de esta PC pasan a ser los compartidos
+      SYNC.rev = 0; SYNC.base = JSON.stringify(data); SYNC.state = 'ok';
+      await syncSave(true);
+      toast('Carpeta conectada. Se guardaron tus datos como planilla compartida.', 'success');
+    } else {
+      const o = JSON.parse(f.text);
+      if (first && data && JSON.stringify(normalizeData(JSON.parse(JSON.stringify(o.data)))) !== JSON.stringify(data)) {
+        if (!SYNC.joining) await fsWrite(await backupsDir(SYNC.dir), `antes_de_conectar_${(syncUser() || 'pc').replace(/[^\w-]/g, '')}_${stamp()}.json`, JSON.stringify(wrap(data, 0)));
+      }
+      applyRemote(o, f.mod);
+      SYNC.state = 'ok';
+      toast(`Conectado a la planilla compartida${o.savedBy ? ` · último cambio: ${o.savedBy}` : ''}`, 'success');
+    }
+    if (SYNC.extra) SYNC.extraState = (await hasPerm(SYNC.extra, false)) ? 'ok' : 'needperm';
+    clearInterval(SYNC.poll); SYNC.poll = setInterval(syncPoll, 8000);
+  } catch (e) { syncFail(e); }
+  renderSyncChip();
+}
+function syncFail(e) { SYNC.state = 'error'; SYNC.err = (e && e.message) || String(e); renderSyncChip(); toast('No se pudo acceder a la carpeta compartida. Los cambios quedan en esta PC.', 'warn'); }
+const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}h`; };
+const wrap = (d, rev) => ({ app: 'planilla-personal', rev, savedAt: new Date().toISOString(), savedBy: syncUser() || '', data: d });
+function applyRemote(o, mod) {
+  SYNC.applying = true;
+  data = normalizeData(o.data);
+  SYNC.applying = false;
+  SYNC.rev = o.rev || 0; SYNC.base = JSON.stringify(data); SYNC.lastMod = mod || 0; SYNC.lastBy = o.savedBy || ''; SYNC.lastAt = o.savedAt || '';
+  try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { }
+  if (!data.jefes.some(j => j.id === cur.jid)) cur.jid = data.jefes[0].id;
+  if (!data.months[cur.mk]) cur.mk = Object.keys(data.months).sort().pop();
+}
+
+// ---- Guardar (con fusión si otro guardó mientras tanto)
+function syncTouch() {
+  if (SYNC.applying || SYNC.state !== 'ok') return;
+  SYNC.dirty = true; renderSyncChip();
+  clearTimeout(SYNC.timer); SYNC.timer = setTimeout(() => syncSave(), 1200);
+}
+async function syncSave(force) {
+  if (SYNC.state !== 'ok' || (!SYNC.dirty && !force)) return;
+  if (SYNC.busy) { clearTimeout(SYNC.timer); SYNC.timer = setTimeout(() => syncSave(force), 800); return; }
+  SYNC.busy = true;
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const f = await fsRead(SYNC.dir, SYNC_FILE);
+      let theirs = f ? JSON.parse(f.text) : null, merged = false, ctx = { conflicts: 0 };
+      if (theirs && (theirs.rev || 0) !== SYNC.rev) {
+        const res = merge3(JSON.parse(SYNC.base), JSON.parse(JSON.stringify(data)), theirs.data, ctx);
+        SYNC.applying = true; data = normalizeData(res); SYNC.applying = false; merged = true;
+      }
+      const rev = Math.max(SYNC.rev, theirs ? theirs.rev || 0 : 0) + 1;
+      const out = wrap(data, rev);
+      await fsWrite(SYNC.dir, SYNC_FILE, JSON.stringify(out));
+      // verificar que nadie escribió en el medio
+      const chk = await fsRead(SYNC.dir, SYNC_FILE);
+      const back = chk ? JSON.parse(chk.text) : null;
+      if (back && back.rev === rev && back.savedAt === out.savedAt) {
+        SYNC.rev = rev; SYNC.base = JSON.stringify(data); SYNC.lastMod = chk.mod; SYNC.lastBy = out.savedBy; SYNC.lastAt = out.savedAt; SYNC.dirty = false;
+        try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { }
+        if (merged) { renderAll(); toast(ctx.conflicts ? `Se juntaron tus cambios con los de ${theirs.savedBy || "otra PC"}. En ${ctx.conflicts} dato(s) cambiados por los dos quedó el tuyo.` : `Se juntaron tus cambios con los de ${theirs.savedBy || "otra PC"}`, ctx.conflicts ? 'warn' : 'info'); }
+        await snapshot();
+        break;
+      }
+    }
+  } catch (e) { syncFail(e); }
+  SYNC.busy = false; renderSyncChip();
+}
+// ---- Traer cambios de los demás
+async function syncPoll() {
+  if (SYNC.state !== 'ok' || SYNC.busy || SYNC.dirty || drag) return;
+  try {
+    const mod = await fsMod(SYNC.dir, SYNC_FILE);
+    if (!mod || mod === SYNC.lastMod) return;
+    const f = await fsRead(SYNC.dir, SYNC_FILE); if (!f) return;
+    const o = JSON.parse(f.text);
+    if ((o.rev || 0) === SYNC.rev) { SYNC.lastMod = f.mod; return; }
+    if (SYNC.dirty || drag) return;
+    applyRemote(o, f.mod);
+    const modalOpen = !document.getElementById('modal').classList.contains('hidden');
+    renderAll(); renderSyncChip();
+    if (!modalOpen) toast(`Actualizado con cambios de ${o.savedBy || 'otra PC'}`, 'info');
+  } catch (e) { /* la red puede cortar un momento: se reintenta en el próximo ciclo */ }
+}
+
+// ---- Copias de seguridad (una por hora como máximo, se guardan 3 días completos y después una por día durante 1 año)
+async function backupsDir(dir) { return dir.getDirectoryHandle('Backups', { create: true }); }
+async function snapshot(kind) {
+  const name = `planilla_${stamp()}.json`, text = JSON.stringify(wrap(data, SYNC.rev));
+  for (const [h, isExtra] of [[SYNC.dir, false], [SYNC.extra, true]]) {
+    if (!h) continue;
+    if (isExtra && SYNC.extraState !== 'ok') continue;
+    try {
+      const bd = isExtra ? h : await backupsDir(h);
+      const exists = await fsMod(bd, name);
+      if (!exists || kind === 'manual') await fsWrite(bd, name, text);
+      if (!exists) await pruneBackups(bd);
+    } catch (e) { if (isExtra) { SYNC.extraState = 'error'; renderSyncChip(); } }
+  }
+}
+async function listBackups(bd) {
+  const out = [];
+  for await (const [name, h] of bd.entries()) if (h.kind === 'file' && /^(planilla|antes_de)_.*\.json$/.test(name)) out.push(name);
+  return out.sort().reverse();
+}
+async function pruneBackups(bd) {
+  const names = (await listBackups(bd)).filter(n => n.startsWith('planilla_'));
+  const now = Date.now(), seenDay = new Set();
+  for (const n of names.slice().sort()) {
+    const m = n.match(/planilla_(\d{4})-(\d{2})-(\d{2})_(\d{2})h/); if (!m) continue;
+    const t = Date.UTC(+m[1], +m[2] - 1, +m[3]), age = (now - t) / 864e5, day = m.slice(1, 4).join('-');
+    const firstOfDay = !seenDay.has(day); seenDay.add(day);
+    if (age > 366 || (age > 3 && !firstOfDay)) { try { await bd.removeEntry(n); } catch (e) { } }
+  }
+}
+async function openRestore() {
+  if (SYNC.state !== 'ok') { toast('Primero conectá la carpeta compartida (Configuración → Guardado y respaldo)', 'warn'); return; }
+  const sources = [['Carpeta compartida', await backupsDir(SYNC.dir)]];
+  if (SYNC.extra && SYNC.extraState === 'ok') sources.push([`Respaldo extra (${SYNC.extra.name})`, SYNC.extra]);
+  let html = '';
+  for (const [label, bd] of sources) {
+    const names = (await listBackups(bd)).slice(0, 80);
+    html += `<h4 class="font-bold text-sm mt-2">${esc(label)}</h4><div class="rounded-xl border border-slate-200 divide-y divide-slate-100 max-h-60 overflow-y-auto">${names.map(n => {
+      const m = n.match(/(\d{4})-(\d{2})-(\d{2})_(\d{2})h/);
+      const when = m ? `${m[3]}/${m[2]}/${m[1]} · ${m[4]}:00 h` : n;
+      return `<div class="flex items-center gap-3 px-3 py-2 text-sm"><i class="ph ph-clock-counter-clockwise text-slate-400"></i><span class="flex-1">${when}${n.startsWith('antes_de') ? ' <span class="text-xs text-slate-500">(antes de conectar una PC)</span>' : ''}</span>
+        <button onclick="confirmRestore(${sources.indexOf(sources.find(s => s[0] === label))}, '${n}')" class="px-3 py-1 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-easy-50 hover:text-easy-700">Restaurar</button></div>`;
+    }).join('') || '<p class="p-4 text-sm text-slate-400 text-center">Todavía no hay copias.</p>'}</div>`;
+  }
+  SYNC._sources = sources;
+  openModal('<i class="ph ph-clock-counter-clockwise"></i> Restaurar una copia', `<div class="p-5 space-y-2"><p class="text-sm text-slate-600">Elegí desde qué momento recuperar la planilla. Antes de restaurar se guarda una copia del estado actual, así que no se pierde nada.</p>${html}</div>`, 'max-w-xl');
+}
+function confirmRestore(si, name) {
+  openModal('¿Restaurar esta copia?', `<div class="p-5 space-y-4"><p class="text-sm">La planilla de <b>todos</b> los jefes vuelve a como estaba en <b>${esc(name)}</b>. Los demás la van a ver en unos segundos.</p>
+    <div class="flex justify-end gap-2"><button onclick="openRestore()" class="${btnS}">Volver</button><button onclick="requireMaster('Restaurar una copia', () => doRestore(${si}, '${name}'))" class="px-4 py-2 rounded-xl text-sm font-semibold bg-easy-600 text-white">Restaurar</button></div></div>`);
+}
+async function doRestore(si, name) {
+  try {
+    const bd = SYNC._sources[si][1], f = await fsRead(bd, name);
+    if (!f) { toast('No se encontró la copia', 'warn'); return; }
+    await fsWrite(await backupsDir(SYNC.dir), `antes_de_restaurar_${stamp()}.json`, JSON.stringify(wrap(data, SYNC.rev)));
+    const o = JSON.parse(f.text);
+    pushUndo();
+    SYNC.applying = true; data = normalizeData(o.data); SYNC.applying = false;
+    // se guarda como versión nueva para que sea la que ven todos
+    const cur0 = await fsRead(SYNC.dir, SYNC_FILE); SYNC.rev = cur0 ? JSON.parse(cur0.text).rev || 0 : SYNC.rev; SYNC.base = JSON.stringify(data);
+    SYNC.dirty = true; await syncSave(true);
+    closeModal(); renderAll(); toast('Copia restaurada', 'success');
+  } catch (e) { syncFail(e); }
+}
+
+// ---- Indicador en la cabecera
+function renderSyncChip() {
+  const bn = document.getElementById('storage-banner');
+  if (bn) {
+    const msg = { off: ['Los datos están guardados solo en esta PC y se pueden perder.', 'Elegir carpeta compartida', 'openStoragePrompt()'],
+      needperm: ['No estás conectado a la planilla compartida: no ves los cambios de los demás.', 'Conectar', 'openConnectPrompt()'],
+      error: ['No se puede acceder a la carpeta compartida. Los cambios quedan en esta PC hasta que vuelva la conexión.', 'Reintentar', 'syncConnect()'],
+      unsupported: ['Este navegador no puede guardar en la carpeta compartida. Abrí la planilla con Chrome, Edge o Vivaldi.', '', ''] }[SYNC.state];
+    bn.classList.toggle('hidden', !msg);
+    if (msg) bn.innerHTML = `<div class="bg-easy-700 text-white px-4 py-2 flex flex-wrap items-center gap-3 text-sm"><i class="ph-fill ph-warning text-amber-300 text-lg"></i><span class="font-semibold">${msg[0]}</span>${msg[1] ? `<button onclick="${msg[2]}" class="ml-auto px-3 py-1 rounded-lg bg-white text-easy-700 font-bold text-xs">${msg[1]}</button>` : ''}</div>`;
+  }
+  const el = document.getElementById('sync-chip'); if (!el) return;
+  const t = SYNC.lastAt ? new Date(SYNC.lastAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : '';
+  const c = {
+    ok: SYNC.dirty ? ['bg-amber-400 text-amber-950', 'ph-arrows-clockwise', 'Guardando…'] : ['bg-white/15 text-white', 'ph-cloud-check', `Compartida${t ? ` · ${t}${SYNC.lastBy ? ' ' + esc(SYNC.lastBy) : ''}` : ''}`],
+    needperm: ['bg-amber-400 text-amber-950', 'ph-plugs', 'Conectar planilla compartida'],
+    off: ['bg-white/15 text-white', 'ph-desktop', 'Solo en esta PC'],
+    error: ['bg-white text-easy-700', 'ph-warning', 'Sin conexión a la carpeta'],
+    unsupported: ['bg-white/15 text-white', 'ph-desktop', 'Solo en esta PC']
+  }[SYNC.state];
+  const extraWarn = SYNC.extra && SYNC.extraState !== 'ok' && SYNC.state === 'ok' ? ' <i class="ph-fill ph-warning text-amber-300" title="El respaldo extra no está conectado"></i>' : '';
+  el.innerHTML = `<button onclick="${SYNC.state === 'needperm' ? 'openConnectPrompt()' : SYNC.state === 'error' ? 'syncConnect()' : "openConfig('guardado')"}" class="px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${c[0]}"><i class="ph ${c[1]} text-sm"></i>${c[2]}${extraWarn}</button>`;
+}
+
+// ---- Pestaña de Configuración
+function cfgSyncBody() {
+  if (!fsSupported()) return `<h4 class="font-bold text-sm">Guardado y respaldo</h4><p class="text-sm p-3 rounded-xl bg-amber-50 border border-amber-200">Este navegador no permite guardar en carpetas. Abrí la planilla con <b>Chrome, Edge o Vivaldi</b>. Mientras tanto usá "Datos → Guardar copia de seguridad".</p>`;
+  const st = { ok: ['text-emerald-700', 'Conectada'], needperm: ['text-amber-700', 'Falta dar permiso'], off: ['text-slate-500', 'Sin elegir'], error: ['text-easy-700', 'Error: ' + SYNC.err] }[SYNC.state] || ['', ''];
+  const ex = SYNC.extra ? ({ ok: ['text-emerald-700', 'Conectada'], needperm: ['text-amber-700', 'Falta dar permiso'], error: ['text-easy-700', 'No se pudo escribir'] }[SYNC.extraState] || ['text-slate-500', '']) : ['text-slate-500', 'Sin elegir'];
+  return `
+    <div><h4 class="font-bold text-sm">Tu nombre <span class="font-normal text-slate-400">(opcional)</span></h4><p class="text-xs text-slate-500 mb-2">Solo para mostrar quién hizo el último cambio. Se pone una vez por PC.</p>
+      <input value="${esc(syncUser())}" onchange="try{localStorage.setItem('planilla_user', this.value.trim())}catch(e){}; renderSyncChip()" placeholder="Ej: Mariano" class="${inp} max-w-xs" /></div>
+    <div class="p-4 rounded-xl border border-slate-200 space-y-2">
+      <div class="flex items-center justify-between gap-2"><div><h4 class="font-bold text-sm flex items-center gap-1.5"><i class="ph ph-folder-simple-user"></i> Carpeta compartida</h4>
+        <p class="text-xs text-slate-500">La misma carpeta del disco de red para todos (ej. donde está este HTML). Ahí se guarda <code>${SYNC_FILE}</code> y la subcarpeta <code>Backups</code>.</p></div>
+        <button onclick="chooseSharedFolder()" class="${btnP} shrink-0">${SYNC.dir ? 'Cambiar' : 'Elegir carpeta'}</button></div>
+      <p class="text-sm">${SYNC.dir ? `<b>${esc(SYNC.dir.name)}</b> · ` : ''}<span class="${st[0]} font-semibold">${st[1]}</span>${SYNC.state === 'needperm' ? ' <button onclick="openConnectPrompt()" class="underline text-amber-800">Conectar</button>' : ''}</p>
+    </div>
+    <div class="p-4 rounded-xl border border-slate-200 space-y-2">
+      <div class="flex items-center justify-between gap-2"><div><h4 class="font-bold text-sm flex items-center gap-1.5"><i class="ph ph-cloud-arrow-up"></i> Respaldo online</h4>
+        <p class="text-xs text-slate-500">Elegí una carpeta de <b>OneDrive o SharePoint de la empresa</b> sincronizada en esta PC. La app deja ahí una copia por hora y OneDrive la sube a la nube, con papelera e historial de versiones. Si alguien borra la carpeta compartida, las copias siguen ahí.</p></div>
+        <button onclick="chooseExtraFolder()" class="${btnP} shrink-0">${SYNC.extra ? 'Cambiar' : 'Elegir carpeta'}</button></div>
+      <p class="text-sm">${SYNC.extra ? `<b>${esc(SYNC.extra.name)}</b> · ` : ''}<span class="${ex[0]} font-semibold">${ex[1]}</span></p>
+      <p class="text-[11px] text-slate-500">Alcanza con que una o dos PC tengan esto configurado.</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <button onclick="snapshot('manual').then(()=>toast('Copia guardada','success'))" ${SYNC.state === 'ok' ? '' : 'disabled'} class="${btnS} disabled:opacity-40 flex items-center gap-1"><i class="ph ph-floppy-disk"></i> Hacer una copia ahora</button>
+      <button onclick="openRestore()" ${SYNC.state === 'ok' ? '' : 'disabled'} class="${btnS} disabled:opacity-40 flex items-center gap-1"><i class="ph ph-clock-counter-clockwise"></i> Restaurar una copia</button></div>
+    <p class="text-[11px] text-slate-500">Copias: una por hora mientras se trabaja; se guardan todas las de los últimos 3 días y después una por día durante un año. Si dos personas cambian cosas distintas al mismo tiempo, se juntan solas; si cambian el mismo día de la misma persona, queda el último que guardó.</p>`;
+}
+
+// ---- Enganche: cada guardado local también va a la carpeta compartida
+const _saveLocal = saveData;
+saveData = function () { _saveLocal(); syncTouch(); };
+
+// ================= Aviso de versión nueva =================
+// La planilla compara su versión con version.json del repositorio de GitHub.
+// Si hay una más nueva, muestra las novedades y permite descargarla. Los datos no se tocan:
+// están en la carpeta compartida y en el navegador, no dentro del archivo HTML.
+const APP_VERSION = '1.0.0';
+const UPDATE_REPO = 'Chatran666/planilla-personal';
+const UPDATE_BASE = `https://raw.githubusercontent.com/${UPDATE_REPO}/main/`;
+const UPD = { remote: null, checked: 0 };
+const verNum = v => String(v || '0').split('.').map(n => parseInt(n, 10) || 0);
+function verNewer(a, b) { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) > (y[i] || 0)) return true; if ((x[i] || 0) < (y[i] || 0)) return false; } return false; }
+async function checkUpdate(manual) {
+  try {
+    const r = await fetch(`${UPDATE_BASE}version.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const v = await r.json(); UPD.remote = v; UPD.checked = Date.now();
+    renderUpdateChip();
+    if (!verNewer(v.version, APP_VERSION)) { if (manual) toast(`Tenés la última versión (${APP_VERSION})`, 'success'); return; }
+    let skip = ''; try { skip = localStorage.getItem('planilla_skip_version') || ''; } catch (e) { }
+    if (manual || skip !== v.version) openUpdateModal();
+  } catch (e) { if (manual) toast('No se pudo buscar actualizaciones (sin internet o GitHub bloqueado en la red)', 'warn'); }
+}
+function openUpdateModal() {
+  const v = UPD.remote; if (!v) return;
+  // Novedades: solo lo visible. Las correcciones de seguridad no se detallan: una línea genérica.
+  const items = (v.novedades || []).map(n => `<li class="flex gap-2"><i class="ph-fill ph-sparkle text-easy-600 mt-0.5"></i><span>${esc(n)}</span></li>`).join('')
+    + (v.correcciones ? `<li class="flex gap-2 text-slate-500"><i class="ph ph-wrench mt-0.5"></i><span>Corrección de errores y mejoras</span></li>` : '');
+  openModal('<i class="ph-fill ph-gift"></i> Hay una versión nueva', `<div class="p-6 space-y-4">
+    <div class="flex items-center gap-3"><div class="w-12 h-12 rounded-2xl bg-easy-50 text-easy-600 flex items-center justify-center"><i class="ph-fill ph-arrow-circle-down text-3xl"></i></div>
+      <div><div class="font-bold">Versión ${esc(v.version)}</div><div class="text-xs text-slate-500">Tenés la ${APP_VERSION}${v.fecha ? ` · publicada el ${esc(v.fecha)}` : ''}</div></div></div>
+    ${items ? `<div><div class="text-xs font-semibold text-slate-600 mb-1.5">Novedades</div><ul class="space-y-1.5 text-sm">${items}</ul></div>` : ''}
+    <div class="text-xs p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-600">
+      <b>Cómo actualizar:</b> tocá Descargar y guardá el archivo en la misma carpeta, <b>reemplazando la planilla anterior</b> (mismo nombre). Tus datos no se pierden: están en la carpeta compartida, no dentro del archivo.</div>
+    <div class="flex flex-wrap justify-between items-center gap-2">
+      <button onclick="skipUpdate()" class="text-xs text-slate-400 underline">Omitir esta versión</button>
+      <div class="flex gap-2"><button onclick="closeModal()" class="${btnS}">Más tarde</button>
+        <button onclick="downloadUpdate()" class="${btnP} flex items-center gap-1.5"><i class="ph ph-download-simple"></i> Descargar</button></div></div></div>`);
+}
+function skipUpdate() { try { localStorage.setItem('planilla_skip_version', UPD.remote.version); } catch (e) { } closeModal(); renderUpdateChip(); }
+async function downloadUpdate() {
+  const v = UPD.remote || {}, file = v.archivo || 'planilla_personal.html';
+  try {
+    const r = await fetch(`${UPDATE_BASE}${file}?t=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const blob = new Blob([await r.text()], { type: 'text/html;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'planilla_personal.html'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    closeModal(); toast('Descargada. Reemplazá la planilla anterior por este archivo y volvé a abrirla.', 'success');
+  } catch (e) {
+    window.open(`https://github.com/${UPDATE_REPO}`, '_blank');
+    toast('No se pudo descargar directo: se abrió la página de GitHub', 'warn');
+  }
+}
+function renderUpdateChip() {
+  const el = document.getElementById('update-chip'); if (!el) return;
+  const v = UPD.remote, has = v && verNewer(v.version, APP_VERSION);
+  el.innerHTML = has
+    ? `<button onclick="openUpdateModal()" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-300 text-amber-950 hover:bg-amber-200 flex items-center gap-1.5 animate-pulse"><i class="ph-fill ph-arrow-circle-down"></i> Versión ${esc(v.version)} disponible</button>`
+    : `<button onclick="checkUpdate(true)" title="Buscar actualizaciones" class="px-2 py-1 rounded-lg text-[11px] text-red-100 hover:bg-white/10">v${APP_VERSION}</button>`;
+}
+// Al abrir y cada 6 horas mientras quede abierta
+function startUpdateChecks() { renderUpdateChip(); setTimeout(() => checkUpdate(false), 2500); setInterval(() => checkUpdate(false), 6 * 3600 * 1000); }
+</script>
+</body>
+</html>
