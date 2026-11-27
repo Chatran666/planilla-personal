@@ -1,12 +1,10 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "fecha": "27/11/2026",
   "archivo": "planilla_personal.html",
   "novedades": [
-    "Primera versión publicada",
-    "Planilla por jefe con turnos mañana y tarde",
-    "Francos automáticos, feriados, cierres y panel de jefes",
-    "Planilla compartida en la red con copias automáticas"
+    "La planilla arranca con los años 2026 y 2027 completos",
+    "Los años viejos sin datos dejan de aparecer (con \"+ Año\" se agregan más)"
   ],
   "correcciones": false
 }
